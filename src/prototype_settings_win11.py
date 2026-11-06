@@ -399,6 +399,11 @@ class SettingsWindowModern(QMainWindow):
             self.ap_timer.stop()
             logger.info("ap_timer stopped")
 
+    # MARK: show_main_window()
+    def show_main_window(self):
+        if self.main_window and hasattr(self.main_window, "show"):
+            QTimer.singleShot(400, self.main_window.show)
+
     # MARK: update_tab_widget()
     def update_tab_widget(self, force=False):
         start_time = time.time()
