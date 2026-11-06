@@ -40,6 +40,7 @@ from settings_window import (
 )
 from custom_widgets import FadingWidget
 from utils.monitor_utils import get_monitors
+from utils.utils import check_github_update_available
 import config as cfg
 
 from PySide6.QtWidgets import (
@@ -420,6 +421,8 @@ class SettingsWindowModern(QMainWindow):
                 self._build_profiles_tab(tab)
             elif name in ("DDC / CI", "DDC/CI"):
                 self._build_ddc_ci_tab(tab)
+            elif name == "About":
+                self._build_about_tab(tab)
             else:
                 placeholder_card = QFrame()
                 placeholder_card.setObjectName("SettingCardPlaceholder")
@@ -1074,6 +1077,53 @@ class SettingsWindowModern(QMainWindow):
                                                           descr=None, # tool_tip="Show sliders to change contrast"
                                                           setting_name="show_contrast_sliders",
                                                           reg_setting_name="ShowContrastSliders"))
+
+
+
+    # MARK: About Tab
+    def _build_about_tab(self, about_tab: ModernTab):
+        def check_update():
+            # update_available, latest_version = self.main_window.check_for_update()
+            update_available, latest_version = check_github_update_available(
+                repo_api_url=cfg.UPDATE_CHECK_URL,
+                current_version=cfg.version,
+            )
+            if update_available and latest_version:
+                check_update_frame.descr_label.setText(f"Update available: <a href='{cfg.LATEST_RELEASE_URL}'>v{latest_version}</a>")
+                check_update_frame.descr_label.setOpenExternalLinks(True)
+            elif latest_version:
+                check_update_frame.descr_label.setText(
+                    f"""
+                    <div>
+                        You are using the latest version.
+                        <br>
+                        Last check: {time.strftime("%H:%M:%S")}
+                    </div>
+                    """)
+            else:
+                check_update_frame.descr_label.setText(
+                    f"""
+                    <div>
+                        Failed to check for updates. Please try again later.
+                        <br>
+                        Or check manually <a href='{cfg.LATEST_RELEASE_URL}'>here</a>.
+                    </div>
+                    """)
+                check_update_frame.descr_label.setOpenExternalLinks(True)
+
+        check_update_frame = SettingButtonFrame(title=f"{cfg.app_name} v{cfg.version}",
+                                                  descr="Checking for updates...",
+                                                  button_text="Check for Updates",
+                                                  callback=check_update)
+        check_update_frame.title_label.setStyleSheet("font-size: 18px; font-weight: bold;")
+        check_update()
+        about_tab.layout_.addWidget(check_update_frame)
+
+
+        # Add a link to the GitHub repository
+        learn_more_label = QLabel(f'<a href="{cfg.LEARN_MORE_URL}" style="text-decoration: none;">Learn More</a>')
+        learn_more_label.setOpenExternalLinks(True)  # Allows you to open links in the browser
+        about_tab.layout_.addWidget(learn_more_label, alignment=Qt.AlignmentFlag.AlignCenter)
 
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
