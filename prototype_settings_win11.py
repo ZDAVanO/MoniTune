@@ -1,28 +1,20 @@
 """
-MoniTune - Modern Settings Window Skeleton with Windows 11 Mica & Themes
-========================================================================
+MoniTune - Modern Settings Window Skeleton (Windows 11 Unified Canvas)
+======================================================================
 
-This module provides a production-ready skeleton for MoniTune's modern
-settings interface using pure PySide6 with native Windows 11 Mica effect
-and full Light / Dark theme support.
+Key design properties:
+1. Unified Canvas (like native Windows 11 Settings):
+   - Sidebar has NO distinct background color and NO separator line.
+   - The entire window shares the exact same continuous Mica surface.
+   - Navigation items sit directly on the window canvas with subtle pill selection.
 
-HOW MICA & THEMES INTERACT:
----------------------------
-1. What Mica does:
-   - Windows Desktop Window Manager (DWM) paints the blurred, tinted desktop
-     wallpaper directly onto the window canvas (`DWMWA_SYSTEMBACKDROP_TYPE = 38`).
-   - `DWMWA_USE_IMMERSIVE_DARK_MODE = 20` informs Windows whether to tint the Mica
-     backdrop dark or light, and colors the titlebar accordingly.
+2. Minimal styling & zero boilerplate:
+   - Uses PySide default palette & neutral alpha styling (rgba(128, 128, 128, ...))
+     that automatically looks correct in both Dark and Light themes.
+   - No individual element hardcoded colors to maintain.
 
-2. Why the app still needs Light/Dark stylesheets:
-   - Mica ONLY tints the background canvas. It does NOT style your UI elements.
-   - You must still switch font colors, card backgrounds, and borders between
-     Light and Dark modes so text remains contrast-compliant and readable.
-
-3. Reusability:
-   - `ModernTab` is a drop-in replacement for MoniTune's legacy `ScrollableTab`.
-   - Existing widgets can be added directly via `tab.layout_.addWidget(...)`.
-   - `set_theme("Dark" | "Light")` switches the theme and updates the Mica backdrop.
+3. Live Theme & Mica Integration:
+   - Synchronizes DWM Mica backdrop & titlebar mode (Dark / Light).
 """
 
 import sys
@@ -60,9 +52,9 @@ def apply_windows_mica(window: QMainWindow, is_dark: bool) -> bool:
         margins = MARGINS(-1, -1, -1, -1)
         dwmapi.DwmExtendFrameIntoClientArea(hwnd, byref(margins))
 
-        # 2. Set System Backdrop Type: 2 = Mica, 3 = Acrylic, 4 = Mica Alt (Tabbed)
+        # 2. Set System Backdrop Type: 2 = Mica
         DWMWA_SYSTEMBACKDROP_TYPE = 38
-        backdrop = c_int(2)  # Mica
+        backdrop = c_int(2)
         dwmapi.DwmSetWindowAttribute(
             hwnd, DWMWA_SYSTEMBACKDROP_TYPE, byref(backdrop), ctypes.sizeof(backdrop)
         )
@@ -151,10 +143,10 @@ class ModernTab(QScrollArea):
 # MARK: Main Settings Window Skeleton
 class SettingsWindowModern(QMainWindow):
     """
-    Main Modern Settings Window skeleton supporting:
-    - Vertical Sidebar Navigation
-    - Windows 11 Native Mica effect
-    - Live Dark & Light theme switching
+    Modern Settings Window with unified Windows 11 background:
+    - Sidebar and content share the exact same continuous canvas.
+    - No separator line.
+    - Automatic neutral styling for both Dark & Light themes.
     """
 
     TABS = [
@@ -175,7 +167,7 @@ class SettingsWindowModern(QMainWindow):
         self.resize(900, 620)
         self.setMinimumSize(680, 420)
 
-        # Enable translucency so Windows 11 Mica backdrop shows through
+        # Enable translucency so Windows 11 Mica backdrop is continuous across the window
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         central_widget = QWidget()
@@ -183,18 +175,18 @@ class SettingsWindowModern(QMainWindow):
         self.setCentralWidget(central_widget)
 
         root_layout = QHBoxLayout(central_widget)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
+        root_layout.setContentsMargins(12, 12, 12, 12)
+        root_layout.setSpacing(12)
 
         # -------------------------------------------------------------
-        # 1. Left Sidebar Navigation
+        # 1. Left Sidebar (Unified Canvas - No separate background)
         # -------------------------------------------------------------
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
         sidebar.setFixedWidth(200)
 
         sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(8, 14, 8, 14)
+        sidebar_layout.setContentsMargins(4, 6, 4, 6)
         sidebar_layout.setSpacing(4)
 
         # Header Title
@@ -222,7 +214,7 @@ class SettingsWindowModern(QMainWindow):
         sidebar_layout.addWidget(self.nav_list)
         sidebar_layout.addStretch(1)
 
-        # Interactive Theme Toggle Button to test both Dark & Light themes live
+        # Theme toggle button for previewing
         self.theme_toggle_btn = QPushButton("Toggle Light / Dark")
         self.theme_toggle_btn.setObjectName("ThemeToggleButton")
         self.theme_toggle_btn.clicked.connect(self._toggle_theme)
@@ -230,14 +222,9 @@ class SettingsWindowModern(QMainWindow):
 
         root_layout.addWidget(sidebar)
 
-        # 1px Vertical Separator Line between Sidebar and Content
-        sep = QFrame()
-        sep.setObjectName("SidebarSeparator")
-        sep.setFixedWidth(1)
-        root_layout.addWidget(sep)
-
         # -------------------------------------------------------------
         # 2. Right Content Stack (QStackedWidget)
+        # Notice: NO separator line between sidebar and content area!
         # -------------------------------------------------------------
         self.stack = QStackedWidget()
         self.stack.setObjectName("ContentStack")
@@ -248,12 +235,11 @@ class SettingsWindowModern(QMainWindow):
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav_list.setCurrentRow(0)
 
-        # Apply initial theme & Mica backdrop
+        # Apply initial theme
         self.set_theme(self.theme)
 
     def showEvent(self, event):
         super().showEvent(event)
-        # Ensure Mica is refreshed once the window handle is visible
         apply_windows_mica(self, is_dark=(self.theme == "Dark"))
 
     def _build_tabs(self):
@@ -277,7 +263,7 @@ class SettingsWindowModern(QMainWindow):
             self.stack.addWidget(tab)
 
     # -----------------------------------------------------------------
-    # Theme Switching & Mica Integration
+    # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
     # -----------------------------------------------------------------
     def _toggle_theme(self):
         new_theme = "Light" if self.theme == "Dark" else "Dark"
@@ -285,203 +271,96 @@ class SettingsWindowModern(QMainWindow):
 
     def set_theme(self, theme_name: str):
         """
-        Switches the application theme ('Dark' or 'Light'), updates
-        the stylesheet, and instructs DWM to update the Mica canvas.
+        Switches between Dark and Light mode.
+        All colors derive from simple base tokens; no per-element micro-styling.
         """
         self.theme = theme_name
         is_dark = (self.theme == "Dark")
 
-        # Apply Windows 11 DWM Mica & titlebar mode
+        # Update Windows 11 DWM Mica & Titlebar mode
         apply_windows_mica(self, is_dark=is_dark)
 
-        # Apply theme stylesheet
-        if is_dark:
-            self._apply_dark_theme()
-        else:
-            self._apply_light_theme()
+        # Base contrast tokens (Dark vs Light)
+        text_color = "#ffffff" if is_dark else "#1a1a1a"
+        sub_color = "#999999" if is_dark else "#666666"
+        card_bg = "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(255, 255, 255, 0.65)"
+        card_border = "rgba(255, 255, 255, 0.10)" if is_dark else "rgba(0, 0, 0, 0.10)"
 
-    def _apply_dark_theme(self):
-        self.setStyleSheet("""
-        /* Window & Translucent Canvas for Dark Mica */
-        QMainWindow, #CentralWidget, #TabScrollArea, #TabOuterWidget, #ContentStack {
+        self.setStyleSheet(f"""
+        /* 1. Continuous Unified Canvas across the entire window */
+        QMainWindow, #CentralWidget, #Sidebar, #TabScrollArea, #TabOuterWidget, #ContentStack {{
             background-color: transparent;
-        }
-        QWidget {
+        }}
+        QWidget {{
             font-family: 'Segoe UI', -apple-system, sans-serif;
-            color: #dcdcdc;
+            color: {text_color};
             font-size: 13px;
-        }
+        }}
 
-        /* Sidebar: Translucent dark tint allowing Mica to blur through */
-        #Sidebar {
-            background-color: rgba(20, 20, 20, 0.45);
-        }
-        #BrandTitle {
-            font-size: 15px;
-            font-weight: bold;
-            color: #ffffff;
-            padding-left: 8px;
-        }
-        #SidebarSeparator {
-            background-color: rgba(255, 255, 255, 0.08);
-            border: none;
-        }
-
-        /* Nav List Items */
-        #NavList {
+        /* 2. Navigation Items sit directly on the continuous canvas */
+        #NavList {{
             background-color: transparent;
             border: none;
             outline: none;
-        }
-        #NavList::item {
-            color: #a8a8a8;
-            border-radius: 5px;
-            padding-left: 10px;
-        }
-        #NavList::item:hover {
-            background-color: rgba(255, 255, 255, 0.05);
-            color: #ffffff;
-        }
-        #NavList::item:selected {
-            background-color: rgba(255, 255, 255, 0.08);
-            color: #ffffff;
-            font-weight: 600;
-        }
-
-        /* Headers */
-        #PageTitle {
-            font-size: 20px;
-            font-weight: bold;
-            color: #ffffff;
-        }
-        #PageSubtitle {
-            font-size: 12px;
-            color: #8c8c8c;
-        }
-        #SectionTitle {
-            font-size: 12px;
-            font-weight: 600;
-            color: #8c8c8c;
-        }
-
-        /* Placeholder / Setting Cards */
-        #SettingCardPlaceholder {
-            background-color: rgba(255, 255, 255, 0.04);
-            border: 1px dashed rgba(255, 255, 255, 0.12);
+        }}
+        #NavList::item {{
+            color: {text_color};
             border-radius: 6px;
-        }
-        #PlaceholderLabel {
-            color: #888888;
-            font-size: 13px;
-        }
+            padding-left: 12px;
+        }}
+        #NavList::item:hover {{
+            background-color: rgba(128, 128, 128, 0.08);
+        }}
+        #NavList::item:selected {{
+            background-color: rgba(128, 128, 128, 0.16);
+            font-weight: 600;
+        }}
 
-        /* Toggle Button */
-        #ThemeToggleButton {
-            background-color: rgba(255, 255, 255, 0.06);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            border-radius: 4px;
-            color: #dcdcdc;
-            padding: 5px;
-            font-size: 12px;
-        }
-        #ThemeToggleButton:hover {
-            background-color: rgba(255, 255, 255, 0.1);
-        }
-        """)
-
-    def _apply_light_theme(self):
-        self.setStyleSheet("""
-        /* Window & Translucent Canvas for Light Mica */
-        QMainWindow, #CentralWidget, #TabScrollArea, #TabOuterWidget, #ContentStack {
-            background-color: transparent;
-        }
-        QWidget {
-            font-family: 'Segoe UI', -apple-system, sans-serif;
-            color: #1a1a1a;
-            font-size: 13px;
-        }
-
-        /* Sidebar: Translucent light tint allowing Mica to blur through */
-        #Sidebar {
-            background-color: rgba(245, 245, 245, 0.50);
-        }
-        #BrandTitle {
+        /* 3. Typography */
+        #BrandTitle {{
             font-size: 15px;
             font-weight: bold;
-            color: #111111;
+            color: {text_color};
             padding-left: 8px;
-        }
-        #SidebarSeparator {
-            background-color: rgba(0, 0, 0, 0.08);
-            border: none;
-        }
-
-        /* Nav List Items */
-        #NavList {
-            background-color: transparent;
-            border: none;
-            outline: none;
-        }
-        #NavList::item {
-            color: #555555;
-            border-radius: 5px;
-            padding-left: 10px;
-        }
-        #NavList::item:hover {
-            background-color: rgba(0, 0, 0, 0.04);
-            color: #111111;
-        }
-        #NavList::item:selected {
-            background-color: rgba(0, 0, 0, 0.07);
-            color: #000000;
-            font-weight: 600;
-        }
-
-        /* Headers */
-        #PageTitle {
+        }}
+        #PageTitle {{
             font-size: 20px;
             font-weight: bold;
-            color: #111111;
-        }
-        #PageSubtitle {
+            color: {text_color};
+        }}
+        #PageSubtitle, #SectionTitle {{
             font-size: 12px;
-            color: #666666;
-        }
-        #SectionTitle {
-            font-size: 12px;
-            font-weight: 600;
-            color: #666666;
-        }
+            color: {sub_color};
+        }}
 
-        /* Placeholder / Setting Cards */
-        #SettingCardPlaceholder {
-            background-color: rgba(255, 255, 255, 0.65);
-            border: 1px dashed rgba(0, 0, 0, 0.15);
+        /* 4. Cards / Setting Frames */
+        #SettingCardPlaceholder {{
+            background-color: {card_bg};
+            border: 1px dashed {card_border};
             border-radius: 6px;
-        }
-        #PlaceholderLabel {
-            color: #666666;
+        }}
+        #PlaceholderLabel {{
+            color: {sub_color};
             font-size: 13px;
-        }
+        }}
 
-        /* Toggle Button */
-        #ThemeToggleButton {
-            background-color: rgba(0, 0, 0, 0.04);
-            border: 1px solid rgba(0, 0, 0, 0.12);
+        /* 5. Theme Toggle Button */
+        #ThemeToggleButton {{
+            background-color: rgba(128, 128, 128, 0.1);
+            border: 1px solid rgba(128, 128, 128, 0.2);
             border-radius: 4px;
-            color: #222222;
+            color: {text_color};
             padding: 5px;
             font-size: 12px;
-        }
-        #ThemeToggleButton:hover {
-            background-color: rgba(0, 0, 0, 0.08);
-        }
+        }}
+        #ThemeToggleButton:hover {{
+            background-color: rgba(128, 128, 128, 0.18);
+        }}
         """)
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-    # Starts in Dark theme by default; can be toggled via the button
     window = SettingsWindowModern(initial_theme="Dark")
     window.show()
     sys.exit(app.exec())
