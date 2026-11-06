@@ -1,7 +1,7 @@
 """
-MoniTune - Modern Windows 11 Settings Prototype
-Standalone UI preview built purely with PySide6 & QSS.
-Independent from the main application state and registry.
+MoniTune - Modern Vertical Tabs Settings Prototype
+Standalone preview focusing on the navigation layout and centered content structure.
+Uses standard PySide6 widgets matching MoniTune's built-in components.
 """
 
 import sys
@@ -9,233 +9,204 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QScrollArea, QFrame, QComboBox, QCheckBox,
     QSpinBox, QProgressBar, QSlider, QStackedWidget, QListWidget,
-    QListWidgetItem, QSizePolicy, QSpacerItem, QGraphicsDropShadowEffect
+    QListWidgetItem, QSizePolicy
 )
-from PySide6.QtCore import Qt, QSize, QPropertyAnimation, Property, QEasingCurve, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QBrush
+from PySide6.QtCore import Qt, QSize
 
 
-# MARK: Modern Windows 11 Switch Widget
-class ModernSwitch(QWidget):
-    """Smooth animated Windows 11 style toggle switch."""
-    def __init__(self, checked=False, parent=None):
+# MARK: BaseSettingFrame (Standard MoniTune Component)
+class BaseSettingFrame(QFrame):
+    def __init__(self, title: str, descr: str = None, parent=None):
         super().__init__(parent)
-        self.setFixedSize(44, 22)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._checked = checked
-        self._thumb_position = 22 if checked else 2
+        self.setObjectName("SettingFrame")
 
-        self.anim = QPropertyAnimation(self, b"thumb_position", self)
-        self.anim.setDuration(160)
-        self.anim.setEasingCurve(QEasingCurve.Type.InOutQuad)
+        self.layout_ = QVBoxLayout(self)
+        self.layout_.setContentsMargins(12, 10, 12, 10)
+        self.layout_.setSpacing(6)
 
-    def get_thumb_position(self):
-        return self._thumb_position
+        # Title row
+        self.title_layout = QHBoxLayout()
+        self.title_layout.setContentsMargins(0, 0, 0, 0)
+        self.title_layout.setSpacing(10)
 
-    def set_thumb_position(self, pos):
-        self._thumb_position = pos
-        self.update()
-
-    thumb_position = Property(float, get_thumb_position, set_thumb_position)
-
-    def isChecked(self):
-        return self._checked
-
-    def setChecked(self, checked):
-        if self._checked != checked:
-            self._checked = checked
-            self.anim.stop()
-            self.anim.setStartValue(self._thumb_position)
-            self.anim.setEndValue(24 if checked else 3)
-            self.anim.start()
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.setChecked(not self._checked)
-            super().mousePressEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        # Track colors
-        if self._checked:
-            track_brush = QBrush(QColor("#0078d4"))  # Windows 11 Accent Blue
-            border_pen = QPen(QColor("#0078d4"))
-            thumb_color = QColor("#ffffff")
-        else:
-            track_brush = QBrush(QColor("#2d2d2d"))
-            border_pen = QPen(QColor("#4f4f4f"), 1)
-            thumb_color = QColor("#cecece")
-
-        # Draw pill track
-        painter.setBrush(track_brush)
-        painter.setPen(border_pen)
-        painter.drawRoundedRect(1, 1, self.width() - 2, self.height() - 2, 10, 10)
-
-        # Draw circle thumb
-        painter.setBrush(QBrush(thumb_color))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(int(self._thumb_position), 3, 16, 16)
-
-
-# MARK: Card Layout Containers
-class SettingCard(QFrame):
-    """Single standalone setting card or container."""
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("SettingCard")
-        self.setLayout(QVBoxLayout())
-        self.layout().setContentsMargins(16, 12, 16, 12)
-        self.layout().setSpacing(10)
-
-
-class SettingRow(QWidget):
-    """A single row with title + description on the left, and control widget on the right."""
-    def __init__(self, title: str, descr: str = None, control: QWidget = None, parent=None):
-        super().__init__(parent)
-        h_layout = QHBoxLayout(self)
-        h_layout.setContentsMargins(0, 4, 0, 4)
-        h_layout.setSpacing(16)
-
-        text_layout = QVBoxLayout()
+        # Text column (title + description)
+        text_widget = QWidget()
+        text_layout = QVBoxLayout(text_widget)
+        text_layout.setContentsMargins(0, 0, 0, 0)
         text_layout.setSpacing(2)
 
-        title_label = QLabel(title)
-        title_label.setObjectName("SettingRowTitle")
-        text_layout.addWidget(title_label)
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("SettingTitle")
+        text_layout.addWidget(self.title_label)
 
         if descr:
-            descr_label = QLabel(descr)
-            descr_label.setObjectName("SettingRowDescr")
-            descr_label.setWordWrap(True)
-            text_layout.addWidget(descr_label)
+            self.descr_label = QLabel(descr)
+            self.descr_label.setObjectName("SettingDescr")
+            self.descr_label.setWordWrap(True)
+            text_layout.addWidget(self.descr_label)
 
-        h_layout.addLayout(text_layout, 1)
-
-        if control:
-            h_layout.addWidget(control, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.title_layout.addWidget(text_widget, 1)
+        self.layout_.addLayout(self.title_layout)
 
 
-class CardGroup(QFrame):
-    """Card grouping multiple SettingRows with separator lines."""
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("CardGroup")
-        self.box_layout = QVBoxLayout(self)
-        self.box_layout.setContentsMargins(16, 8, 16, 8)
-        self.box_layout.setSpacing(0)
+class SettingToggleFrame(BaseSettingFrame):
+    """Setting frame with a standard MoniTune Enabled/Disabled toggle button."""
+    def __init__(self, title: str, descr: str = None, checked: bool = True, parent=None):
+        super().__init__(title, descr, parent)
+        self.toggle_btn = QPushButton("Enabled" if checked else "Disabled")
+        self.toggle_btn.setObjectName("ToggleButton")
+        self.toggle_btn.setCheckable(True)
+        self.toggle_btn.setChecked(checked)
+        self.toggle_btn.setFixedSize(78, 28)
+        self.toggle_btn.toggled.connect(self._on_toggled)
+        self.title_layout.addWidget(self.toggle_btn, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-    def add_row(self, title: str, descr: str = None, control: QWidget = None):
-        if self.box_layout.count() > 0:
-            sep = QFrame()
-            sep.setObjectName("CardSeparator")
-            sep.setFixedHeight(1)
-            self.box_layout.addWidget(sep)
-
-        row = SettingRow(title, descr, control)
-        self.box_layout.addWidget(row)
-        return row
+    def _on_toggled(self, checked: bool):
+        self.toggle_btn.setText("Enabled" if checked else "Disabled")
 
 
-# MARK: Page Template (Max-Width Constrained)
-class ModernPage(QScrollArea):
-    """Scrollable page whose content is capped at a max-width (e.g. 740px)."""
+class SettingFrame(BaseSettingFrame):
+    """Setting frame that has a title bar and a content body below a separator."""
+    def __init__(self, title: str = None, descr: str = None, parent=None):
+        super().__init__(title, descr, parent)
+
+        # Subtle separator line
+        sep = QFrame()
+        sep.setObjectName("FrameSeparator")
+        sep.setFixedHeight(1)
+        self.layout_.addWidget(sep)
+
+        # Content area
+        self.content_layout = QVBoxLayout()
+        self.content_layout.setContentsMargins(0, 4, 0, 2)
+        self.content_layout.setSpacing(8)
+        self.layout_.addLayout(self.content_layout)
+
+
+# MARK: Centered Tab Page (Exact Same Width Across All Tabs)
+CONTENT_WIDTH = 700  # Exact identical width for all tabs
+
+
+class ModernTab(QScrollArea):
+    """
+    Scrollable page wrapper that centers the content horizontally
+    and strictly enforces the exact same fixed width for every tab.
+    """
     def __init__(self, title: str, subtitle: str = None, parent=None):
         super().__init__(parent)
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setObjectName("ModernPageScroll")
+        self.setObjectName("TabScrollArea")
 
+        # Disable horizontal scrollbar completely
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+        # Outer viewport container
         outer_widget = QWidget()
-        outer_widget.setObjectName("ModernPageOuter")
+        outer_widget.setObjectName("TabOuterWidget")
         outer_layout = QHBoxLayout(outer_widget)
-        outer_layout.setContentsMargins(28, 24, 28, 30)
+        outer_layout.setContentsMargins(24, 20, 24, 24)
 
-        # Container capped at 740px to prevent awkward stretching on wide windows
+        # Left spacer pushes container to the center
+        outer_layout.addStretch(1)
+
+        # Main content container — fixed width guarantees identical size on all tabs
         self.container = QWidget()
-        self.container.setMaximumWidth(740)
-        self.container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.container.setFixedWidth(CONTENT_WIDTH)
+        self.container.setObjectName("TabContainer")
 
-        self.content_layout = QVBoxLayout(self.container)
-        self.content_layout.setContentsMargins(0, 0, 0, 0)
-        self.content_layout.setSpacing(14)
+        self.layout_ = QVBoxLayout(self.container)
+        self.layout_.setContentsMargins(0, 0, 0, 0)
+        self.layout_.setSpacing(10)
+        self.layout_.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # Header Title
         title_label = QLabel(title)
         title_label.setObjectName("PageTitle")
-        self.content_layout.addWidget(title_label)
+        self.layout_.addWidget(title_label)
 
         if subtitle:
             sub_label = QLabel(subtitle)
             sub_label.setObjectName("PageSubtitle")
             sub_label.setWordWrap(True)
-            self.content_layout.addWidget(sub_label)
+            self.layout_.addWidget(sub_label)
 
-        self.content_layout.addSpacing(6)
+        self.layout_.addSpacing(6)
 
-        # Add container aligned to the left, with an expanding spacer to absorb extra window width
-        outer_layout.addWidget(self.container, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        # Add container in the center
+        outer_layout.addWidget(self.container, 0, Qt.AlignmentFlag.AlignTop)
+
+        # Right spacer pushes container from the right to keep it centered
         outer_layout.addStretch(1)
 
         self.setWidget(outer_widget)
 
-    def add_widget(self, widget: QWidget):
-        self.content_layout.addWidget(widget)
+    def addWidget(self, widget: QWidget):
+        self.layout_.addWidget(widget)
 
-    def add_section_header(self, text: str):
+    def addSectionTitle(self, text: str):
         lbl = QLabel(text)
-        lbl.setObjectName("SectionHeader")
-        self.content_layout.addSpacing(6)
-        self.content_layout.addWidget(lbl)
+        lbl.setObjectName("SectionTitle")
+        self.layout_.addSpacing(8)
+        self.layout_.addWidget(lbl)
 
 
-# MARK: Modern Settings Window Prototype
-class ModernSettingsPrototype(QMainWindow):
+# MARK: Prototype Main Window
+class SettingsWindowModern(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("MoniTune Settings — Modern UI Preview")
-        self.resize(980, 680)
-        self.setMinimumSize(780, 520)
+        self.setWindowTitle("MoniTune Settings (Modern Vertical Layout)")
+        self.resize(1020, 700)
+        self.setMinimumSize(820, 500)
 
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
-        main_layout = QHBoxLayout(central_widget)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
+
+        root_layout = QHBoxLayout(central_widget)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
 
         # -------------------------------------------------------------
         # 1. Left Sidebar Navigation
         # -------------------------------------------------------------
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(230)
+        sidebar.setFixedWidth(220)
+
         sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(12, 18, 12, 16)
-        sidebar_layout.setSpacing(8)
+        sidebar_layout.setContentsMargins(10, 16, 10, 16)
+        sidebar_layout.setSpacing(6)
 
-        # App brand header
-        brand_layout = QHBoxLayout()
-        brand_layout.setContentsMargins(8, 4, 8, 12)
-        brand_icon = QLabel("☀️")
-        brand_icon.setStyleSheet("font-size: 22px;")
-        brand_title = QLabel("MoniTune")
-        brand_title.setObjectName("BrandTitle")
-        brand_badge = QLabel("v0.4.1")
-        brand_badge.setObjectName("BrandBadge")
+        # App branding header
+        header_widget = QWidget()
+        header_layout = QHBoxLayout(header_widget)
+        header_layout.setContentsMargins(6, 4, 6, 10)
+        header_layout.setSpacing(8)
 
-        brand_layout.addWidget(brand_icon)
-        brand_layout.addWidget(brand_title)
-        brand_layout.addWidget(brand_badge)
-        brand_layout.addStretch()
-        sidebar_layout.addLayout(brand_layout)
+        logo = QLabel("☀️")
+        logo.setStyleSheet("font-size: 20px;")
+        title = QLabel("MoniTune")
+        title.setObjectName("BrandTitle")
+        badge = QLabel("v0.4.1")
+        badge.setObjectName("BrandBadge")
 
-        # Navigation List
+        header_layout.addWidget(logo)
+        header_layout.addWidget(title)
+        header_layout.addWidget(badge)
+        header_layout.addStretch()
+        sidebar_layout.addWidget(header_widget)
+
+        # Navigation List (Vertical Tabs)
         self.nav_list = QListWidget()
         self.nav_list.setObjectName("NavList")
         self.nav_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        nav_items = [
+        # Strictly turn off both scrollbars for the sidebar list
+        self.nav_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        tabs_info = [
             ("⚙️", "General"),
             ("⚡", "Refresh Rate"),
             ("💡", "Brightness"),
@@ -245,536 +216,319 @@ class ModernSettingsPrototype(QMainWindow):
             ("ℹ️", "About"),
         ]
 
-        for icon, title in nav_items:
-            item = QListWidgetItem(f"  {icon}   {title}")
-            item.setSizeHint(QSize(200, 38))
+        item_height = 38
+        for icon, name in tabs_info:
+            item = QListWidgetItem(f" {icon}   {name}")
+            # Height 38px, width 0 means auto-fill width without horizontal overflow
+            item.setSizeHint(QSize(0, item_height))
             self.nav_list.addItem(item)
 
-        sidebar_layout.addWidget(self.nav_list)
-        sidebar_layout.addStretch(1)
+        # Set fixed height so all items fit without squishing and without vertical scrollbar
+        total_list_height = len(tabs_info) * item_height + 10
+        self.nav_list.setFixedHeight(total_list_height)
 
-        # Sidebar footer button
+        sidebar_layout.addWidget(self.nav_list)
+        sidebar_layout.addStretch(1)  # Absorbs empty space below tabs
+
+        # Bottom tray indicator
         tray_hint = QLabel("Running in System Tray")
-        tray_hint.setObjectName("SidebarFooterHint")
+        tray_hint.setObjectName("SidebarHint")
         sidebar_layout.addWidget(tray_hint, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        main_layout.addWidget(sidebar)
+        root_layout.addWidget(sidebar)
 
-        # Vertical separator line
-        v_sep = QFrame()
-        v_sep.setObjectName("VerticalSeparator")
-        v_sep.setFixedWidth(1)
-        main_layout.addWidget(v_sep)
+        # Vertical separator line between sidebar and pages
+        sep = QFrame()
+        sep.setObjectName("SidebarSeparator")
+        sep.setFixedWidth(1)
+        root_layout.addWidget(sep)
 
         # -------------------------------------------------------------
-        # 2. Right Content Pages Stack
+        # 2. Right Content Stack
         # -------------------------------------------------------------
         self.stack = QStackedWidget()
         self.stack.setObjectName("ContentStack")
-        main_layout.addWidget(self.stack, 1)
+        root_layout.addWidget(self.stack, 1)
 
-        # Populate all pages
-        self._build_general_page()
-        self._build_refresh_rate_page()
-        self._build_brightness_page()
-        self._build_power_saving_page()
-        self._build_profiles_page()
-        self._build_ddcci_page()
-        self._build_about_page()
+        self._build_general_tab()
+        self._build_refresh_rate_tab()
+        self._build_brightness_tab()
+        self._build_power_saving_tab()
+        self._build_profiles_tab()
+        self._build_ddcci_tab()
+        self._build_about_tab()
 
-        # Connect navigation
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav_list.setCurrentRow(0)
 
-        # Apply Global Modern Dark Stylesheet
         self._apply_styles()
 
     # -----------------------------------------------------------------
-    # PAGE 1: General
+    # Tab 1: General
     # -----------------------------------------------------------------
-    def _build_general_page(self):
-        page = ModernPage("General", "Customize application startup, interface behavior, and health reminders.")
+    def _build_general_tab(self):
+        tab = ModernTab("General", "Customize startup, theme, and break reminders.")
 
-        # System Integration Group
-        page.add_section_header("Startup & Behavior")
-        startup_group = CardGroup()
-        startup_group.add_row(
-            "Launch on startup",
-            "Automatically start MoniTune when Windows boots.",
-            ModernSwitch(checked=True)
-        )
-        startup_group.add_row(
-            "Rounded Corners",
-            "Use Windows 11 style rounded corners for popup window.",
-            ModernSwitch(checked=True)
-        )
-        startup_group.add_row(
-            "Show Resolutions",
-            "Display resolution selector for each connected monitor.",
-            ModernSwitch(checked=False)
-        )
-        startup_group.add_row(
-            "Enable Logging",
-            "Save diagnostic output to MoniTune.log file.",
-            ModernSwitch(checked=False)
-        )
-        page.add_widget(startup_group)
+        tab.addSectionTitle("Startup & Behavior")
+        tab.addWidget(SettingToggleFrame("Launch on startup", "Automatically start MoniTune when Windows boots.", checked=True))
+        tab.addWidget(SettingToggleFrame("Rounded Corners", "Enable rounded corners for popup window.", checked=True))
+        tab.addWidget(SettingToggleFrame("Show Resolutions", "Show resolution selector for each connected monitor.", checked=False))
+        tab.addWidget(SettingToggleFrame("Enable Logging", "Save diagnostic logs to MoniTune.log file.", checked=False))
 
-        # Appearance Group
-        page.add_section_header("Appearance")
-        app_group = CardGroup()
-
+        tab.addSectionTitle("Appearance")
+        theme_frame = BaseSettingFrame("Color Theme", "Select the interface theme.")
         theme_combo = QComboBox()
-        theme_combo.addItems(["Dark (Recommended)", "Light", "System Default"])
-        app_group.add_row(
-            "Color Theme",
-            "Choose the color appearance of MoniTune interface.",
-            theme_combo
-        )
+        theme_combo.addItems(["Dark (System Default)", "Light"])
+        theme_combo.setFixedWidth(180)
+        theme_frame.title_layout.addWidget(theme_combo, alignment=Qt.AlignmentFlag.AlignRight)
+        tab.addWidget(theme_frame)
 
-        tray_combo = QComboBox()
-        tray_combo.addItems(["Light Sun Icon", "Dark Minimal", "Accent Color"])
-        app_group.add_row(
-            "Tray Icon Style",
-            "Select the icon shown in the Windows notification area.",
-            tray_combo
-        )
-        page.add_widget(app_group)
+        tab.addSectionTitle("Health & Reminders")
+        break_frame = SettingFrame("Break Reminder", "Notify periodically to rest your eyes.")
+        toggle = QPushButton("Enabled")
+        toggle.setObjectName("ToggleButton")
+        toggle.setCheckable(True)
+        toggle.setChecked(True)
+        toggle.setFixedSize(78, 28)
+        break_frame.title_layout.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignRight)
 
-        # Break Reminder Group
-        page.add_section_header("Health & Breaks")
-        break_card = SettingCard()
+        # Sub-row interval
+        r1 = QHBoxLayout()
+        r1.addWidget(QLabel("Reminder interval:"))
+        spin = QSpinBox()
+        spin.setRange(5, 120)
+        spin.setValue(30)
+        spin.setSuffix(" min")
+        spin.setFixedWidth(100)
+        r1.addStretch()
+        r1.addWidget(spin)
+        break_frame.content_layout.addLayout(r1)
 
-        top_row = SettingRow(
-            "Break Reminders",
-            "Notify you periodically to take a rest and look away from screens.",
-            ModernSwitch(checked=True)
-        )
-        break_card.layout().addWidget(top_row)
-
-        # Sub-options inside card
-        sub_layout = QVBoxLayout()
-        sub_layout.setContentsMargins(12, 6, 12, 6)
-        sub_layout.setSpacing(10)
-
-        # Interval row
-        interval_row = QHBoxLayout()
-        interval_lbl = QLabel("Reminder interval:")
-        interval_lbl.setStyleSheet("color: #ccc; font-size: 13px;")
-        interval_spin = QSpinBox()
-        interval_spin.setRange(5, 120)
-        interval_spin.setValue(30)
-        interval_spin.setSuffix(" min")
-        interval_spin.setFixedWidth(110)
-        interval_row.addWidget(interval_lbl)
-        interval_row.addStretch()
-        interval_row.addWidget(interval_spin)
-        sub_layout.addLayout(interval_row)
-
-        # Progress bar
-        prog_header = QHBoxLayout()
-        prog_title = QLabel("Next reminder in:")
-        prog_title.setStyleSheet("color: #888; font-size: 12px;")
-        prog_time = QLabel("18 min left")
-        prog_time.setStyleSheet("color: #0078d4; font-weight: bold; font-size: 12px;")
-        prog_header.addWidget(prog_title)
-        prog_header.addStretch()
-        prog_header.addWidget(prog_time)
-        sub_layout.addLayout(prog_header)
+        # Sub-row progress
+        r2 = QHBoxLayout()
+        r2.addWidget(QLabel("Next reminder:"))
+        prog_lbl = QLabel("18 min left")
+        prog_lbl.setStyleSheet("color: #0078d4; font-weight: bold;")
+        r2.addStretch()
+        r2.addWidget(prog_lbl)
+        break_frame.content_layout.addLayout(r2)
 
         pbar = QProgressBar()
         pbar.setValue(40)
         pbar.setFixedHeight(5)
         pbar.setTextVisible(False)
-        sub_layout.addWidget(pbar)
+        break_frame.content_layout.addWidget(pbar)
 
-        break_card.layout().addLayout(sub_layout)
-        page.add_widget(break_card)
-
-        # Manage Displays Group
-        page.add_section_header("Manage Monitors")
-        disp_group = CardGroup()
-        disp_group.add_row("Display 1 (LG UltraGear 27GN800)", "Show in popup menu", QCheckBox("Visible"))
-        disp_group.add_row("Display 2 (Dell P2419H)", "Show in popup menu", QCheckBox("Visible"))
-        page.add_widget(disp_group)
-
-        self.stack.addWidget(page)
+        tab.addWidget(break_frame)
+        self.stack.addWidget(tab)
 
     # -----------------------------------------------------------------
-    # PAGE 2: Refresh Rate
+    # Tab 2: Refresh Rate
     # -----------------------------------------------------------------
-    def _build_refresh_rate_page(self):
-        page = ModernPage("Refresh Rate", "Configure display frequency toggles and exclude unused refresh modes.")
+    def _build_refresh_rate_tab(self):
+        tab = ModernTab("Refresh Rate", "Configure display frequency buttons and exclusions.")
 
-        page.add_section_header("Display Modes")
-        rr_group = CardGroup()
-        rr_group.add_row(
-            "Show Refresh Rates",
-            "Display refresh rate switcher buttons directly in the tray popup.",
-            ModernSwitch(checked=True)
-        )
-        page.add_widget(rr_group)
+        tab.addSectionTitle("Display Controls")
+        tab.addWidget(SettingToggleFrame("Show Refresh Rates", "Show refresh rate buttons directly in tray popup.", checked=True))
 
-        page.add_section_header("Available Rates per Monitor")
-
-        # Monitor 1 Card
-        m1_card = SettingCard()
-        m1_row = SettingRow("LG 27GN800 (Primary)", "Select which frequencies to display in the menu")
-        m1_card.layout().addWidget(m1_row)
-
-        m1_rates_layout = QHBoxLayout()
-        for rate in ["144 Hz", "120 Hz", "60 Hz"]:
-            cb = QCheckBox(rate)
+        tab.addSectionTitle("Exclude Frequencies")
+        m1_frame = SettingFrame("LG UltraGear 27GN800 (Primary)", "Select which rates to show in the menu.")
+        row1 = QHBoxLayout()
+        for r in ["144 Hz", "120 Hz", "60 Hz"]:
+            cb = QCheckBox(r)
             cb.setChecked(True)
-            m1_rates_layout.addWidget(cb)
-        m1_rates_layout.addStretch()
-        m1_card.layout().addLayout(m1_rates_layout)
-        page.add_widget(m1_card)
+            row1.addWidget(cb)
+        row1.addStretch()
+        m1_frame.content_layout.addLayout(row1)
+        tab.addWidget(m1_frame)
 
-        # Monitor 2 Card
-        m2_card = SettingCard()
-        m2_row = SettingRow("Dell P2419H (Secondary)", "Select which frequencies to display in the menu")
-        m2_card.layout().addWidget(m2_row)
-
-        m2_rates_layout = QHBoxLayout()
-        for rate in ["75 Hz", "60 Hz"]:
-            cb = QCheckBox(rate)
+        m2_frame = SettingFrame("Dell P2419H (Secondary)", "Select which rates to show in the menu.")
+        row2 = QHBoxLayout()
+        for r in ["75 Hz", "60 Hz"]:
+            cb = QCheckBox(r)
             cb.setChecked(True)
-            m2_rates_layout.addWidget(cb)
-        m2_rates_layout.addStretch()
-        m2_card.layout().addLayout(m2_rates_layout)
-        page.add_widget(m2_card)
+            row2.addWidget(cb)
+        row2.addStretch()
+        m2_frame.content_layout.addLayout(row2)
+        tab.addWidget(m2_frame)
 
-        self.stack.addWidget(page)
+        self.stack.addWidget(tab)
 
     # -----------------------------------------------------------------
-    # PAGE 3: Brightness
+    # Tab 3: Brightness
     # -----------------------------------------------------------------
-    def _build_brightness_page(self):
-        page = ModernPage("Brightness", "Tune automatic transitions, popup behaviors, and scheduled day/night levels.")
+    def _build_brightness_tab(self):
+        tab = ModernTab("Brightness", "Tune background brightness adjustments and popups.")
 
-        page.add_section_header("General Behavior")
-        b_group = CardGroup()
-        b_group.add_row(
-            "Restore Last Brightness",
-            "Restore previous monitor brightness levels when application restarts.",
-            ModernSwitch(checked=True)
-        )
-        b_group.add_row(
-            "Show Popup on Background Change",
-            "Briefly flash the tray flyout when brightness changes automatically.",
-            ModernSwitch(checked=True)
-        )
-        b_group.add_row(
-            "Skip Popup if Unchanged",
-            "Suppress flyout notification if target brightness already matches.",
-            ModernSwitch(checked=True)
-        )
+        tab.addSectionTitle("Popup Behavior")
+        tab.addWidget(SettingToggleFrame("Restore Last Brightness", "Restore previous brightness level on app launch.", checked=True))
+        tab.addWidget(SettingToggleFrame("Show Popup on background change", "Show flyout window when brightness changes automatically.", checked=True))
+        tab.addWidget(SettingToggleFrame("Skip Popup if unchanged", "Do not show flyout if monitors already match target.", checked=True))
 
+        pos_frame = BaseSettingFrame("Popup Corner Position", "Screen corner where popup window appears.")
         pos_combo = QComboBox()
         pos_combo.addItems(["Bottom-Right (Near Tray)", "Bottom-Left", "Top-Right", "Top-Left"])
-        b_group.add_row(
-            "Popup Position",
-            "Screen corner where brightness popups and flyouts appear.",
-            pos_combo
-        )
-        page.add_widget(b_group)
+        pos_combo.setFixedWidth(200)
+        pos_frame.title_layout.addWidget(pos_combo, alignment=Qt.AlignmentFlag.AlignRight)
+        tab.addWidget(pos_frame)
 
-        # Scheduled Time Adjustments
-        page.add_section_header("Scheduled Time Adjustments")
-        sched_card = SettingCard()
+        tab.addSectionTitle("Time Adjustments")
+        time_frame = SettingFrame("Time Adjustment", "Automatically adjust brightness depending on time of day.")
+        t_btn = QPushButton("Enabled")
+        t_btn.setObjectName("ToggleButton")
+        t_btn.setCheckable(True)
+        t_btn.setChecked(True)
+        t_btn.setFixedSize(78, 28)
+        time_frame.title_layout.addWidget(t_btn, alignment=Qt.AlignmentFlag.AlignRight)
 
-        sched_top = SettingRow(
-            "Time-based Adjustment",
-            "Automatically transition screen brightness at designated hours of the day.",
-            ModernSwitch(checked=True)
-        )
-        sched_card.layout().addWidget(sched_top)
+        for t_label, b_val in [("08:00 (Morning)", "LG: 80% • Dell: 70%"), ("21:30 (Evening)", "LG: 30% • Dell: 25%")]:
+            row = QHBoxLayout()
+            row.addWidget(QLabel(t_label))
+            val_l = QLabel(b_val)
+            val_l.setStyleSheet("color: #888;")
+            row.addWidget(val_l)
+            row.addStretch()
+            e_btn = QPushButton("Edit")
+            e_btn.setFixedSize(55, 24)
+            row.addWidget(e_btn)
+            time_frame.content_layout.addLayout(row)
 
-        # List of scheduled points
-        s_list = QVBoxLayout()
-        s_list.setSpacing(6)
+        add_btn = QPushButton("+ Add a time")
+        add_btn.setFixedSize(120, 28)
+        time_frame.content_layout.addWidget(add_btn, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        times = [
-            ("☀️ Morning (08:00)", "Monitor 1: 85%  •  Monitor 2: 75%"),
-            ("⛅ Afternoon (14:00)", "Monitor 1: 100%  •  Monitor 2: 90%"),
-            ("🌙 Night (21:30)", "Monitor 1: 30%  •  Monitor 2: 25%"),
-        ]
-
-        for label, sub in times:
-            entry_frame = QFrame()
-            entry_frame.setObjectName("ScheduleItem")
-            ef_layout = QHBoxLayout(entry_frame)
-            ef_layout.setContentsMargins(12, 8, 12, 8)
-
-            info_layout = QVBoxLayout()
-            l1 = QLabel(label)
-            l1.setStyleSheet("font-weight: 600; color: #fff;")
-            l2 = QLabel(sub)
-            l2.setStyleSheet("font-size: 11px; color: #999;")
-            info_layout.addWidget(l1)
-            info_layout.addWidget(l2)
-            ef_layout.addLayout(info_layout)
-            ef_layout.addStretch()
-
-            edit_btn = QPushButton("Edit")
-            edit_btn.setFixedSize(60, 26)
-            ef_layout.addWidget(edit_btn)
-
-            s_list.addWidget(entry_frame)
-
-        add_time_btn = QPushButton("+ Add New Schedule Point")
-        add_time_btn.setObjectName("SecondaryButton")
-        add_time_btn.setFixedHeight(32)
-        s_list.addWidget(add_time_btn)
-
-        sched_card.layout().addLayout(s_list)
-        page.add_widget(sched_card)
-
-        self.stack.addWidget(page)
+        tab.addWidget(time_frame)
+        self.stack.addWidget(tab)
 
     # -----------------------------------------------------------------
-    # PAGE 4: Power Saving
+    # Tab 4: Power Saving
     # -----------------------------------------------------------------
-    def _build_power_saving_page(self):
-        page = ModernPage("Power Saving", "Limit maximum display brightness to conserve energy or reduce eye fatigue on battery.")
+    def _build_power_saving_tab(self):
+        tab = ModernTab("Power Saving", "Limit maximum brightness to conserve power on battery.")
 
-        page.add_section_header("Limits & Energy Saver")
-        ps_group = CardGroup()
-        ps_group.add_row(
-            "Enable Power Saving Limits",
-            "Cap monitor brightness at maximum configured thresholds when active.",
-            ModernSwitch(checked=True)
-        )
-        ps_group.add_row(
-            "Follow Windows Energy Saver",
-            "Automatically engage brightness caps whenever Windows enters battery saver.",
-            ModernSwitch(checked=True)
-        )
-        page.add_widget(ps_group)
+        tab.addSectionTitle("General Limits")
+        tab.addWidget(SettingToggleFrame("Enable Power Saving Limits", "Limit maximum brightness on configured monitors.", checked=True))
+        tab.addWidget(SettingToggleFrame("Follow Windows Energy Saver", "Automatically activate limits when Energy Saver turns on.", checked=True))
 
-        page.add_section_header("Maximum Brightness Caps")
+        tab.addSectionTitle("Monitor Limits")
+        limits_frame = SettingFrame("Maximum Brightness Caps", "Set max allowed brightness per monitor in power saving mode.")
 
-        cap_card = SettingCard()
-
-        for mon_name, default_val in [("LG UltraGear 27GN800", 40), ("Dell P2419H", 35)]:
-            mon_layout = QVBoxLayout()
-            mon_layout.setSpacing(4)
-
+        for name, default_val in [("LG UltraGear 27GN800", 40), ("Dell P2419H", 35)]:
             hdr = QHBoxLayout()
-            lbl = QLabel(mon_name)
-            lbl.setStyleSheet("font-weight: 600; color: #ffffff;")
+            hdr.addWidget(QLabel(name))
             val_lbl = QLabel(f"{default_val}%")
             val_lbl.setStyleSheet("color: #0078d4; font-weight: bold;")
-            hdr.addWidget(lbl)
             hdr.addStretch()
             hdr.addWidget(val_lbl)
-            mon_layout.addLayout(hdr)
+            limits_frame.content_layout.addLayout(hdr)
 
             slider = QSlider(Qt.Orientation.Horizontal)
             slider.setRange(10, 100)
             slider.setValue(default_val)
             slider.valueChanged.connect(lambda v, l=val_lbl: l.setText(f"{v}%"))
-            mon_layout.addWidget(slider)
+            limits_frame.content_layout.addWidget(slider)
+            limits_frame.content_layout.addSpacing(6)
 
-            cap_card.layout().addLayout(mon_layout)
-            cap_card.layout().addSpacing(10)
-
-        page.add_widget(cap_card)
-        self.stack.addWidget(page)
+        tab.addWidget(limits_frame)
+        self.stack.addWidget(tab)
 
     # -----------------------------------------------------------------
-    # PAGE 5: Profiles
+    # Tab 5: Profiles
     # -----------------------------------------------------------------
-    def _build_profiles_page(self):
-        page = ModernPage("Profiles", "Automatically adjust brightness per monitor depending on the focused foreground application.")
+    def _build_profiles_tab(self):
+        tab = ModernTab("Profiles", "Automatically adjust brightness based on the active application.")
 
-        page.add_section_header("Automation")
-        p_group = CardGroup()
-        p_group.add_row(
-            "Enable Profiles Listener",
-            "Detect active window changes and apply associated display presets.",
-            ModernSwitch(checked=True)
-        )
-        page.add_widget(p_group)
+        tab.addSectionTitle("Profile Automation")
+        tab.addWidget(SettingToggleFrame("Enable Profiles", "Detect active window changes and apply monitor presets.", checked=True))
 
-        page.add_section_header("Application Profiles")
+        tab.addSectionTitle("Configured Applications")
+        apps_frame = SettingFrame("App List", "Custom monitor brightness levels per executable.")
 
-        profiles_card = SettingCard()
-        p_list = QVBoxLayout()
-        p_list.setSpacing(8)
+        for exe, vals in [("Photoshop.exe", "90%"), ("Code.exe", "50%"), ("VLC.exe", "70%")]:
+            row = QHBoxLayout()
+            row.addWidget(QLabel(exe))
+            v_lbl = QLabel(f"Brightness: {vals}")
+            v_lbl.setStyleSheet("color: #888;")
+            row.addWidget(v_lbl)
+            row.addStretch()
+            del_btn = QPushButton("Delete")
+            del_btn.setFixedSize(60, 24)
+            row.addWidget(del_btn)
+            apps_frame.content_layout.addLayout(row)
 
-        sample_apps = [
-            ("Photoshop.exe", "Adobe Photoshop 2024", "Brightness: 95% • Refresh: 144Hz"),
-            ("VLC.exe", "VLC Media Player", "Brightness: 65% • Refresh: 60Hz"),
-            ("Code.exe", "Visual Studio Code", "Brightness: 45% • Refresh: 120Hz"),
-        ]
+        add_p_btn = QPushButton("+ Add Profile")
+        add_p_btn.setFixedSize(120, 28)
+        apps_frame.content_layout.addWidget(add_p_btn, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        for exe, name, desc in sample_apps:
-            item = QFrame()
-            item.setObjectName("ScheduleItem")
-            i_layout = QHBoxLayout(item)
-            i_layout.setContentsMargins(14, 10, 14, 10)
-
-            app_info = QVBoxLayout()
-            t1 = QLabel(f"{name} ({exe})")
-            t1.setStyleSheet("font-weight: 600; color: #fff;")
-            t2 = QLabel(desc)
-            t2.setStyleSheet("font-size: 11px; color: #888;")
-            app_info.addWidget(t1)
-            app_info.addWidget(t2)
-            i_layout.addLayout(app_info)
-            i_layout.addStretch()
-
-            switch = ModernSwitch(checked=True)
-            del_btn = QPushButton("✕")
-            del_btn.setFixedSize(28, 28)
-            del_btn.setObjectName("IconDangerButton")
-
-            i_layout.addWidget(switch)
-            i_layout.addSpacing(6)
-            i_layout.addWidget(del_btn)
-
-            p_list.addWidget(item)
-
-        add_prof_btn = QPushButton("+ Add Application Profile")
-        add_prof_btn.setObjectName("SecondaryButton")
-        add_prof_btn.setFixedHeight(34)
-        p_list.addWidget(add_prof_btn)
-
-        profiles_card.layout().addLayout(p_list)
-        page.add_widget(profiles_card)
-
-        self.stack.addWidget(page)
+        tab.addWidget(apps_frame)
+        self.stack.addWidget(tab)
 
     # -----------------------------------------------------------------
-    # PAGE 6: DDC / CI
+    # Tab 6: DDC / CI
     # -----------------------------------------------------------------
-    def _build_ddcci_page(self):
-        page = ModernPage("DDC / CI", "Hardware monitor communication protocols, VCP capabilities, and contrast controls.")
+    def _build_ddcci_tab(self):
+        tab = ModernTab("DDC / CI", "Hardware monitor communication and contrast adjustments.")
 
-        page.add_section_header("Protocol Features")
-        d_group = CardGroup()
-        d_group.add_row(
-            "Show Contrast Sliders",
-            "Enable experimental hardware contrast slider bars in the tray menu.",
-            ModernSwitch(checked=False)
-        )
-        d_group.add_row(
-            "Hardware Polling Delay",
-            "Delay in milliseconds between successive DDC/CI commands to prevent bus congestion.",
-            QSpinBox()
-        )
-        page.add_widget(d_group)
+        tab.addSectionTitle("Hardware Controls")
+        tab.addWidget(SettingToggleFrame("Show Contrast Sliders [Experimental]", "Show sliders to change hardware contrast.", checked=False))
 
-        page.add_section_header("Hardware Diagnostics")
-        diag_card = SettingCard()
-        diag_row = SettingRow(
-            "Physical Monitor Probe",
-            "Re-scan physical monitors via Windows DDC/CI & WMI subsystem."
-        )
-        scan_btn = QPushButton("Rescan Monitors")
-        scan_btn.setObjectName("SecondaryButton")
-        scan_btn.setFixedWidth(130)
-        diag_row.layout().addWidget(scan_btn)
+        delay_frame = BaseSettingFrame("Hardware Delay", "Communication pause between DDC/CI commands.")
+        delay_spin = QSpinBox()
+        delay_spin.setRange(10, 500)
+        delay_spin.setValue(50)
+        delay_spin.setSuffix(" ms")
+        delay_spin.setFixedWidth(100)
+        delay_frame.title_layout.addWidget(delay_spin, alignment=Qt.AlignmentFlag.AlignRight)
+        tab.addWidget(delay_frame)
 
-        diag_card.layout().addWidget(diag_row)
-        page.add_widget(diag_card)
-
-        self.stack.addWidget(page)
+        self.stack.addWidget(tab)
 
     # -----------------------------------------------------------------
-    # PAGE 7: About
+    # Tab 7: About
     # -----------------------------------------------------------------
-    def _build_about_page(self):
-        page = ModernPage("About", "Application information, updates, and community links.")
+    def _build_about_tab(self):
+        tab = ModernTab("About", "Application information, updates, and repository.")
 
-        about_card = SettingCard()
-        a_layout = QVBoxLayout()
-        a_layout.setSpacing(12)
-
-        # Big App Banner
-        banner_layout = QHBoxLayout()
-        icon_lbl = QLabel("☀️")
-        icon_lbl.setStyleSheet("font-size: 38px;")
-        banner_layout.addWidget(icon_lbl)
-
-        info_box = QVBoxLayout()
-        name_lbl = QLabel("MoniTune")
-        name_lbl.setStyleSheet("font-size: 20px; font-weight: 700; color: #ffffff;")
-        v_lbl = QLabel("Version 0.4.1 (64-bit) • Modern Fluent Edition")
-        v_lbl.setStyleSheet("font-size: 12px; color: #888888;")
-        info_box.addWidget(name_lbl)
-        info_box.addWidget(v_lbl)
-        banner_layout.addLayout(info_box)
-        banner_layout.addStretch()
-
+        about_frame = SettingFrame("MoniTune v0.4.1", "Multi-monitor brightness & refresh rate manager.")
         update_btn = QPushButton("Check for Updates")
-        update_btn.setObjectName("PrimaryButton")
-        update_btn.setFixedSize(140, 32)
-        banner_layout.addWidget(update_btn)
+        update_btn.setFixedSize(140, 28)
+        about_frame.title_layout.addWidget(update_btn, alignment=Qt.AlignmentFlag.AlignRight)
 
-        a_layout.addLayout(banner_layout)
+        author_row = QHBoxLayout()
+        author_row.addWidget(QLabel("Author: ZDAVanO"))
+        author_row.addStretch()
+        author_row.addWidget(QLabel("License: MIT"))
+        about_frame.content_layout.addLayout(author_row)
 
-        # Separator line
-        sep = QFrame()
-        sep.setObjectName("CardSeparator")
-        sep.setFixedHeight(1)
-        a_layout.addWidget(sep)
+        tab.addWidget(about_frame)
 
-        # Meta rows
-        meta_grid = QVBoxLayout()
-        meta_grid.setSpacing(8)
+        link_lbl = QLabel("<a href='https://github.com/ZDAVanO/MoniTune' style='color: #0078d4;'>GitHub Repository</a>")
+        link_lbl.setOpenExternalLinks(True)
+        tab.addWidget(link_lbl)
 
-        row1 = QHBoxLayout()
-        r1_t = QLabel("Author & License")
-        r1_t.setStyleSheet("color: #ccc; font-weight: 500;")
-        r1_v = QLabel("ZDAVanO • Open Source (MIT)")
-        r1_v.setStyleSheet("color: #888;")
-        row1.addWidget(r1_t)
-        row1.addStretch()
-        row1.addWidget(r1_v)
-        meta_grid.addLayout(row1)
-
-        row2 = QHBoxLayout()
-        r2_t = QLabel("Repository")
-        r2_t.setStyleSheet("color: #ccc; font-weight: 500;")
-        r2_v = QLabel("<a href='https://github.com/ZDAVanO/MoniTune' style='color: #0078d4; text-decoration: none;'>github.com/ZDAVanO/MoniTune</a>")
-        r2_v.setOpenExternalLinks(True)
-        row2.addWidget(r2_t)
-        row2.addStretch()
-        row2.addWidget(r2_v)
-        meta_grid.addLayout(row2)
-
-        a_layout.addLayout(meta_grid)
-
-        about_card.layout().addLayout(a_layout)
-        page.add_widget(about_card)
-
-        self.stack.addWidget(page)
+        self.stack.addWidget(tab)
 
     # -----------------------------------------------------------------
-    # Windows 11 QSS Stylesheet
+    # Clean Stylesheet matching MoniTune Theme
     # -----------------------------------------------------------------
     def _apply_styles(self):
-        style = """
-        /* Main Window & Typography */
+        self.setStyleSheet("""
         QMainWindow {
             background-color: #1e1e1e;
         }
         QWidget {
-            font-family: 'Segoe UI Variable', 'Segoe UI', -apple-system, sans-serif;
-            color: #e0e0e0;
+            font-family: 'Segoe UI', -apple-system, sans-serif;
+            color: #dcdcdc;
             font-size: 13px;
         }
 
-        /* Left Navigation Sidebar */
+        /* Sidebar */
         #Sidebar {
             background-color: #181818;
         }
         #BrandTitle {
             font-size: 15px;
-            font-weight: 700;
+            font-weight: bold;
             color: #ffffff;
         }
         #BrandBadge {
@@ -785,155 +539,128 @@ class ModernSettingsPrototype(QMainWindow):
             padding: 2px 6px;
             border-radius: 4px;
         }
-        #SidebarFooterHint {
+        #SidebarHint {
             color: #666666;
             font-size: 11px;
-            padding: 4px;
+        }
+        #SidebarSeparator {
+            background-color: #2b2b2b;
+            border: none;
         }
 
-        /* Nav List Items */
+        /* Navigation List */
         #NavList {
             background-color: transparent;
             border: none;
             outline: none;
         }
         #NavList::item {
-            color: #cccccc;
+            color: #b5b5b5;
             border-radius: 6px;
             padding-left: 6px;
-            margin-bottom: 2px;
         }
         #NavList::item:hover {
-            background-color: rgba(255, 255, 255, 0.05);
+            background-color: #262626;
             color: #ffffff;
         }
         #NavList::item:selected {
-            background-color: rgba(255, 255, 255, 0.08);
+            background-color: #2a2a2a;
             color: #0078d4;
             font-weight: 600;
             border-left: 3px solid #0078d4;
         }
 
-        /* Separator Lines */
-        #VerticalSeparator {
-            background-color: #2b2b2b;
-            border: none;
-        }
-        #CardSeparator {
-            background-color: rgba(255, 255, 255, 0.06);
-            border: none;
-        }
-
-        /* Page Background & ScrollArea */
-        #ModernPageScroll {
+        /* Content Area */
+        #TabScrollArea, #TabOuterWidget {
             background-color: #1e1e1e;
             border: none;
         }
-        #ModernPageOuter {
-            background-color: #1e1e1e;
-        }
 
-        /* Page Headers */
+        /* Page Titles */
         #PageTitle {
-            font-size: 24px;
-            font-weight: 700;
+            font-size: 22px;
+            font-weight: bold;
             color: #ffffff;
         }
         #PageSubtitle {
             font-size: 13px;
-            color: #8c8c8c;
-            line-height: 1.4;
+            color: #888888;
         }
-        #SectionHeader {
-            font-size: 14px;
+        #SectionTitle {
+            font-size: 13px;
+            font-weight: bold;
+            color: #ffffff;
+        }
+
+        /* Setting Frames (Standard MoniTune Cards) */
+        QFrame#SettingFrame {
+            background-color: #262626;
+            border: 1px solid #333333;
+            border-radius: 6px;
+        }
+        #FrameSeparator {
+            background-color: #333333;
+            border: none;
+        }
+
+        #SettingTitle {
             font-weight: 600;
             color: #ffffff;
-            margin-top: 6px;
-        }
-
-        /* Cards (Windows 11 Surface) */
-        #SettingCard, #CardGroup {
-            background-color: #262626;
-            border: 1px solid rgba(255, 255, 255, 0.07);
-            border-radius: 8px;
-        }
-        #ScheduleItem {
-            background-color: #2a2a2a;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 6px;
-        }
-
-        /* Row Titles & Descriptions */
-        #SettingRowTitle {
             font-size: 13px;
-            font-weight: 500;
-            color: #ffffff;
         }
-        #SettingRowDescr {
+        #SettingDescr {
+            color: #8c8c8c;
             font-size: 12px;
-            color: #8e8e8e;
         }
 
-        /* ComboBox */
-        QComboBox {
-            background-color: #2d2d2d;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            border-radius: 5px;
-            padding: 4px 12px;
-            min-width: 140px;
+        /* Standard Controls */
+        QPushButton {
+            background-color: #323232;
+            border: 1px solid #444444;
+            border-radius: 4px;
             color: #ffffff;
+            padding: 4px 10px;
         }
-        QComboBox:hover {
-            background-color: #333333;
-            border-color: rgba(255, 255, 255, 0.2);
+        QPushButton:hover {
+            background-color: #3d3d3d;
+            border-color: #555555;
         }
-        QComboBox::drop-down {
-            border: none;
-            width: 20px;
-        }
-        QComboBox QAbstractItemView {
-            background-color: #2a2a2a;
-            border: 1px solid #3c3c3c;
-            selection-background-color: #0078d4;
-            color: #ffffff;
-            outline: none;
-            padding: 4px;
-            border-radius: 6px;
+        QPushButton:pressed {
+            background-color: #282828;
         }
 
-        /* SpinBox */
-        QSpinBox {
+        QPushButton#ToggleButton:checked {
+            background-color: #0078d4;
+            border-color: #0078d4;
+            color: #ffffff;
+            font-weight: 600;
+        }
+
+        QComboBox, QSpinBox {
             background-color: #2d2d2d;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            border-radius: 5px;
+            border: 1px solid #444444;
+            border-radius: 4px;
             padding: 4px 8px;
             color: #ffffff;
         }
+        QComboBox::drop-down {
+            border: none;
+        }
+        QComboBox QAbstractItemView {
+            background-color: #252525;
+            border: 1px solid #3c3c3c;
+            selection-background-color: #0078d4;
+            color: #ffffff;
+        }
 
-        /* CheckBox */
         QCheckBox {
-            spacing: 8px;
             color: #cccccc;
-        }
-        QCheckBox::indicator {
-            width: 18px;
-            height: 18px;
-            border-radius: 4px;
-            border: 1px solid #4a4a4a;
-            background-color: #2d2d2d;
-        }
-        QCheckBox::indicator:hover {
-            border-color: #666666;
-        }
-        QCheckBox::indicator:checked {
-            background-color: #0078d4;
-            border-color: #0078d4;
+            spacing: 6px;
         }
 
-        /* Sliders */
         QSlider::groove:horizontal {
             height: 4px;
-            background: #3a3a3a;
+            background: #383838;
             border-radius: 2px;
         }
         QSlider::sub-page:horizontal {
@@ -942,18 +669,12 @@ class ModernSettingsPrototype(QMainWindow):
         }
         QSlider::handle:horizontal {
             background: #ffffff;
-            border: 2px solid #0078d4;
-            width: 16px;
-            margin-top: -6px;
-            margin-bottom: -6px;
-            border-radius: 8px;
-        }
-        QSlider::handle:horizontal:hover {
-            background: #0078d4;
-            border: 2px solid #ffffff;
+            width: 14px;
+            margin-top: -5px;
+            margin-bottom: -5px;
+            border-radius: 7px;
         }
 
-        /* Progress Bar */
         QProgressBar {
             background-color: #333333;
             border: none;
@@ -963,80 +684,11 @@ class ModernSettingsPrototype(QMainWindow):
             background-color: #0078d4;
             border-radius: 2px;
         }
-
-        /* Buttons */
-        QPushButton {
-            background-color: #2d2d2d;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 6px;
-            color: #ffffff;
-            padding: 5px 14px;
-            font-size: 12px;
-        }
-        QPushButton:hover {
-            background-color: #383838;
-            border-color: rgba(255, 255, 255, 0.2);
-        }
-        QPushButton:pressed {
-            background-color: #242424;
-        }
-
-        #PrimaryButton {
-            background-color: #0078d4;
-            border: 1px solid #0078d4;
-            color: #ffffff;
-            font-weight: 600;
-        }
-        #PrimaryButton:hover {
-            background-color: #1084d8;
-        }
-
-        #SecondaryButton {
-            background-color: rgba(255, 255, 255, 0.04);
-            border: 1px dashed rgba(255, 255, 255, 0.15);
-            color: #0078d4;
-            font-weight: 500;
-        }
-        #SecondaryButton:hover {
-            background-color: rgba(255, 255, 255, 0.07);
-            border-color: #0078d4;
-        }
-
-        #IconDangerButton {
-            background-color: transparent;
-            border: none;
-            color: #888888;
-            font-size: 13px;
-        }
-        #IconDangerButton:hover {
-            background-color: #442222;
-            color: #ff5555;
-            border-radius: 4px;
-        }
-
-        /* Modern Scrollbars */
-        QScrollBar:vertical {
-            background: transparent;
-            width: 8px;
-            margin: 0;
-        }
-        QScrollBar::handle:vertical {
-            background: #3c3c3c;
-            min-height: 24px;
-            border-radius: 4px;
-        }
-        QScrollBar::handle:vertical:hover {
-            background: #555555;
-        }
-        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-            height: 0;
-        }
-        """
-        self.setStyleSheet(style)
+        """)
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-    window = ModernSettingsPrototype()
+    window = SettingsWindowModern()
     window.show()
     sys.exit(app.exec())
