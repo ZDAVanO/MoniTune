@@ -235,13 +235,6 @@ class SettingsWindowModern(QMainWindow):
         sidebar_layout.addWidget(self.nav_list)
         sidebar_layout.addStretch(1)
 
-        # Theme toggle button for previewing (only in standalone mode)
-        if not self.main_window:
-            self.theme_toggle_btn = QPushButton("Toggle Light / Dark")
-            self.theme_toggle_btn.setObjectName("ThemeToggleButton")
-            self.theme_toggle_btn.clicked.connect(self._toggle_theme)
-            sidebar_layout.addWidget(self.theme_toggle_btn)
-
         root_layout.addWidget(sidebar)
 
         # -------------------------------------------------------------
@@ -519,10 +512,6 @@ class SettingsWindowModern(QMainWindow):
                 self.nav_list.blockSignals(True)
                 self.nav_list.setCurrentRow(current_idx)
                 self.nav_list.blockSignals(False)
-
-    def _toggle_theme(self):
-        new_theme = "Light" if self.theme == "Dark" else "Dark"
-        self.set_theme(new_theme)
 
     def set_theme(self, theme_name: str):
         """
