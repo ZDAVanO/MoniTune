@@ -29,7 +29,10 @@ from settings_window import (
     BreakReminderSettingFrame, 
     TrayIconSelector,
     SettingFrame,
-    SettingButtonFrame
+    SettingButtonFrame,
+    SettingToggleButton,
+    PopupPositionFrame,
+    TimeAdjustmentFrame
 )
 from utils.monitor_utils import get_monitors
 import config as cfg
@@ -260,6 +263,10 @@ class SettingsWindowModern(QMainWindow):
         self.display_names = {}
         self.short_display_names = {}
 
+        # variables
+        self.time_adjustment_data = {}  # Dictionary to store time and brightness data
+        self.time_adjustment_frames = []  # List to store TimeAdjustmentFrame instances
+
         # Apply initial theme and build tabs
         self.set_theme(self.theme)
         self.nav_list.setCurrentRow(0)
@@ -272,6 +279,21 @@ class SettingsWindowModern(QMainWindow):
     def update_autostart(self, checked=None): pass
     def update_central_widget(self, checked=None): pass
     def update_logging(self, checked=None): pass
+    def execute_recent_task(self): pass
+
+    # MARK: save_adjustment_data()
+    def save_adjustment_data(self):
+
+        self.time_adjustment_data = {
+            frame.get_data()["time"]: frame.get_data()["brightness_data"]
+            for frame in self.time_adjustment_frames
+        } # filter duplicates
+
+        # Sort the time adjustment data by time
+        sorted_time_adjustment_data = dict(sorted(self.time_adjustment_data.items()))
+
+        logger.info(f"Collected time adjustment data: {sorted_time_adjustment_data}")
+        self.settings.time_adjustment_data = sorted_time_adjustment_data
 
     # MARK: showEvent()
     def showEvent(self, event):
@@ -306,6 +328,8 @@ class SettingsWindowModern(QMainWindow):
                 self._build_general_tab(tab)
             elif name == "Refresh Rate":
                 self._build_refresh_rate_tab(tab)
+            elif name == "Brightness":
+                self._build_brightness_tab(tab)
             else:
                 placeholder_card = QFrame()
                 placeholder_card.setObjectName("SettingCardPlaceholder")
@@ -610,6 +634,107 @@ class SettingsWindowModern(QMainWindow):
 
         refresh_rate_tab.layout_.addWidget(exclude_rr_frame)
 
+
+
+    # MARK: Brightness Tab
+    def _build_brightness_tab(self, brightness_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
+
+        brightness_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window,
+                                                              title="Restore Last Brightness",
+                                                              descr="Restore the last brightness level when window opens.",
+                                                              setting_name="restore_last_brightness",
+                                                              reg_setting_name="RestoreLastBrightness"))
+        
+        # MARK: Popup Frame
+        popup_frame = SettingFrame(settings_window=self, 
+                                   title="Show Popup on background change", 
+                                   descr="Show app window when brightness changing in background.")
+
+        skip_popup_frame = SettingToggleFrame(main_window=main_window,
+                                              title="Skip Popup if brightness unchanged",
+                                              descr="Do not show popup if monitors already match the target brightness.",
+                                              setting_name="skip_popup_if_unchanged",
+                                              reg_setting_name="SkipPopupIfUnchanged")
+
+        position_frame = PopupPositionFrame(main_window=main_window)
+
+        def on_popup_toggled(checked):
+            skip_popup_frame.setEnabled(checked)
+            position_frame.setEnabled(checked)
+
+        popup_toggle = SettingToggleButton(main_window,
+                                           tool_tip="Show app window when brightness changing in background.",
+                                           setting_name="show_brightness_popup",
+                                           reg_setting_name="ShowBrightnessPopup",
+                                           callback=on_popup_toggled)
+        popup_frame.title_layout.addWidget(popup_toggle, alignment=Qt.AlignmentFlag.AlignRight)
+
+        skip_popup_frame.setEnabled(self.settings.show_brightness_popup)
+        position_frame.setEnabled(self.settings.show_brightness_popup)
+        popup_frame.content_layout.addWidget(skip_popup_frame)
+        popup_frame.content_layout.addWidget(position_frame)
+        brightness_tab.layout_.addWidget(popup_frame)
+
+
+
+        # MARK: Time adjustment Frame
+        time_adjustment_frame = SettingFrame(settings_window=self, 
+                                             title="Time Adjustment", 
+                                             descr="Automatically set your monitors to a specific brightness level at a desired time.")
+
+        time_adjustment_toggle = SettingToggleButton(main_window,
+                                                     "Automatically adjust brightness depending on the time.",
+                                                     "enable_time_adjustment",
+                                                     "EnableTimeAdjustment",
+                                                     callback=getattr(main_window, "execute_recent_task", None)
+                                                     )
+        time_adjustment_frame.title_layout.addWidget(time_adjustment_toggle)
+
+        time_adjustment_frame.content_layout.addWidget(SettingToggleFrame(main_window=main_window,
+                                                                     title="Check at app startup",
+                                                                     descr=f"Adjust the brightness to match the most relevant time when {cfg.app_name} starts.",
+                                                                     setting_name="time_adjustment_startup",
+                                                                     reg_setting_name="TimeAdjustmentStartup"))
+
+        def add_time_adjustment_frame(time_str=None, brightness_data=None, highlight=False):
+            # print("Adding time adjustment frame")
+            frame = TimeAdjustmentFrame(self, monitors_order, display_names, time_str, brightness_data)
+            self.time_adjustment_frames.append(frame)
+            scroll_layout.insertWidget(1, frame) # Add to the top of the scroll area
+            # Highlight the newly added frame
+            if highlight:
+                frame.highlight_frame()
+
+        add_frame_btn = QPushButton("Add a time")
+        add_frame_btn.setStyleSheet("padding: 5px 15px;")
+        add_frame_btn.clicked.connect(lambda: (add_time_adjustment_frame(highlight=True), 
+                                               self.save_adjustment_data()))
+
+        scroll_content = QWidget()
+        scroll_layout = QVBoxLayout(scroll_content)
+        scroll_layout.setContentsMargins(0, 0, 0, 0)
+        # scroll_layout.setSpacing(0)
+        scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+
+        scroll_layout.addWidget(add_frame_btn)
+
+        time_adjustment_frame.content_layout.addWidget(scroll_content)
+        brightness_tab.layout_.addWidget(time_adjustment_frame)
+
+        # Restore TimeAdjustmentFrame widgets from settings
+        saved_data = self.settings.time_adjustment_data
+        # print("Saved data:", saved_data)
+        for time_str, brightness_data in reversed(saved_data.items()):
+            # print(f"Adding frame with time: {time_str}, brightness: {brightness_data}")
+            add_time_adjustment_frame(time_str, brightness_data)
+
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
     # -----------------------------------------------------------------
@@ -644,6 +769,8 @@ class SettingsWindowModern(QMainWindow):
         self.custom_monitor_names = custom_monitor_names
         self.display_names = display_names
         self.short_display_names = short_display_names
+
+        self.time_adjustment_frames = [] # clear the list of frames
 
         current_idx = self.stack.currentIndex() if hasattr(self, "stack") and self.stack.count() > 0 else 0
         while self.stack.count():
