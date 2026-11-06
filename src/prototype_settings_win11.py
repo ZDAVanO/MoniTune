@@ -19,6 +19,8 @@ Key design properties:
 """
 
 import sys
+import time
+import logging
 import ctypes
 from ctypes import c_int, byref, Structure
 from services.settings_manager import get_settings
@@ -38,7 +40,9 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QSizePolicy, QCheckBox, QLineEdit, QMessageBox
 )
 from PySide6.QtGui import QIcon
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QTimer
+
+logger = logging.getLogger(__name__)
 
 
 # MARK: Windows 11 DWM Mica Helper
@@ -182,12 +186,14 @@ class SettingsWindowModern(QMainWindow):
         self.color_theme = getattr(main_window, "color_theme", self.theme) if main_window else self.theme
         self.settings = getattr(main_window, "settings", None) or get_settings()
 
-        self.setWindowTitle("Settings")
+        self.setWindowTitle(f"{cfg.app_name} Settings")
+        self.setWindowIcon(QIcon(cfg.icons["monitune"]["Light"]))
         self.resize(900, 620)
         self.setMinimumSize(640, 400)
 
         # Enable translucency so Windows 11 Mica backdrop is continuous across the window
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
 
         central_widget = QWidget()
         central_widget.setObjectName("CentralWidget")
@@ -246,6 +252,14 @@ class SettingsWindowModern(QMainWindow):
 
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
 
+        # Variables for monitors info
+        self.monitors_info = []
+        self.monitors_dict = {}
+        self.monitors_order = []
+        self.custom_monitor_names = {}
+        self.display_names = {}
+        self.short_display_names = {}
+
         # Apply initial theme and build tabs
         self.set_theme(self.theme)
         self.nav_list.setCurrentRow(0)
@@ -258,17 +272,31 @@ class SettingsWindowModern(QMainWindow):
     def update_autostart(self, checked=None): pass
     def update_central_widget(self, checked=None): pass
     def update_logging(self, checked=None): pass
-    def update_tab_widget(self, force=False):
-        self.set_theme(self.theme)
 
+    # MARK: showEvent()
+    def showEvent(self, event):
+        logger.info("Settings window opened")
+        QTimer.singleShot(0, self.update_tab_widget)
+        super().showEvent(event)
+        apply_windows_mica(self, is_dark=(self.theme == "Dark"))
+
+    # MARK: closeEvent()
     def closeEvent(self, event):
+        logger.info("Settings window closed and unloaded")
         if self.main_window:
             self.main_window.settings_window = None
         super().closeEvent(event)
 
-    def showEvent(self, event):
-        super().showEvent(event)
-        apply_windows_mica(self, is_dark=(self.theme == "Dark"))
+    # MARK: hideEvent()
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        logger.info("Settings window hidden")
+
+    # MARK: update_tab_widget()
+    def update_tab_widget(self, force=False):
+        start_time = time.time()
+        self._rebuild_tabs()
+        logger.info(f"update_tab_widget took {time.time() - start_time:.4f} seconds")
 
     def _build_tabs(self):
         """Instantiate ModernTab pages."""
@@ -293,211 +321,250 @@ class SettingsWindowModern(QMainWindow):
                 tab.layout_.addWidget(placeholder_card)
             self.stack.addWidget(tab)
 
-    def _build_general_tab(self, tab: ModernTab):
-        target = self.main_window or self
+    # MARK: General Tab
+    def _build_general_tab(self, general_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
 
-        # 1. Startup & Window Behavior toggles
-        tab.layout_.addWidget(SettingToggleFrame(
-            main_window=target,
-            title="Launch on startup",
-            descr=None,
-            setting_name="launch_on_startup",
-            reg_setting_name="LaunchOnStartup",
-            callback=getattr(target, "update_autostart", None)
-        ))
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window, 
+                                                           title="Launch on startup",
+                                                           descr=None, # tool_tip="Launch MoniTune on Windows startup"
+                                                           setting_name="launch_on_startup", 
+                                                           reg_setting_name="LaunchOnStartup",
+                                                           callback=getattr(main_window, "update_autostart", None)))
 
-        tab.layout_.addWidget(SettingToggleFrame(
-            main_window=target,
-            title="Rounded Corners",
-            descr="Enable rounded corners for the main window.",
-            setting_name="enable_rounded_corners",
-            reg_setting_name="EnableRoundedCorners",
-            callback=getattr(target, "update_central_widget", None)
-        ))
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window, 
+                                                           title="Rounded Corners",
+                                                           descr="Enable rounded corners for the main window.",
+                                                           setting_name="enable_rounded_corners", 
+                                                           reg_setting_name="EnableRoundedCorners",
+                                                           callback=getattr(main_window, "update_central_widget", None)))
+        
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window,
+                                                           title="Show Resolutions",
+                                                           descr="Show resolution selector for each monitor.",
+                                                           setting_name="show_resolution",
+                                                           reg_setting_name="ShowResolution"))
 
-        tab.layout_.addWidget(SettingToggleFrame(
-            main_window=target,
-            title="Show Resolutions",
-            descr="Show resolution selector for each monitor.",
-            setting_name="show_resolution",
-            reg_setting_name="ShowResolution"
-        ))
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window, 
+                                                           title="Fusion Theme [Experimental]",
+                                                           descr="Enable Fusion theme. Requires app restart.",
+                                                           setting_name="enable_fusion_theme", 
+                                                           reg_setting_name="EnableFusionTheme",
+                                                           callback=None,
+                                                           after_restart=True))
 
-        tab.layout_.addWidget(SettingToggleFrame(
-            main_window=target,
-            title="Fusion Theme [Experimental]",
-            descr="Enable Fusion theme. Requires app restart.",
-            setting_name="enable_fusion_theme",
-            reg_setting_name="EnableFusionTheme",
-            after_restart=True
-        ))
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window, 
+                                                           title="Enable Logging",
+                                                           descr="Save application logs to MoniTune.log file.",
+                                                           setting_name="enable_logging", 
+                                                           reg_setting_name="EnableLogging",
+                                                           callback=getattr(main_window, "update_logging", None)))
 
-        tab.layout_.addWidget(SettingToggleFrame(
-            main_window=target,
-            title="Enable Logging",
-            descr="Save application logs to MoniTune.log file.",
-            setting_name="enable_logging",
-            reg_setting_name="EnableLogging",
-            callback=getattr(target, "update_logging", None)
-        ))
+        general_tab.layout_.addWidget(BreakReminderSettingFrame(main_window))
 
-        # 2. Eye Break Reminder
-        tab.layout_.addWidget(BreakReminderSettingFrame(target))
+        
 
-        # 3. Tray Icon Selector
-        tray_selector = TrayIconSelector(target)
-        tray_icon = getattr(self.settings, "tray_icon", "monitune")
-        tray_selector.select_icon(tray_icon)
-        tab.layout_.addWidget(tray_selector)
+        tray_icon_selector = TrayIconSelector(main_window)
+        tray_icon = self.settings.tray_icon
+        logger.info(f"tray_icon: {tray_icon}")
+        tray_icon_selector.select_icon(tray_icon)
+        general_tab.layout_.addWidget(tray_icon_selector)
 
-        # 4. Monitor Management (Hide Displays, Rename, Reorder)
-        monitors_info = get_monitors()
-        if monitors_info:
-            monitors_dict = {m.serial: m for m in monitors_info}
-            reg_order = getattr(self.settings, "monitors_order", [])
-            monitors_order = [s for s in reg_order if s in monitors_dict]
-            monitors_order += [m.serial for m in monitors_info if m.serial not in monitors_order]
-            custom_names = getattr(self.settings, "custom_monitor_names", {})
 
-            display_names = {}
-            for m in monitors_info:
-                s = m.serial
-                if s in custom_names:
-                    display_names[s] = f"{custom_names[s]} ({m.display_name})"
-                else:
-                    display_names[s] = m.display_name
+        # MARK: Hide Displays
+        hidden_displays = self.settings.hidden_displays
+        logger.info(f"Hidden displays (settings): {hidden_displays}")
 
-            # MARK: Hide Displays
-            hidden_displays = list(getattr(self.settings, "hidden_displays", []))
+        def update_hidden_displays(monitor_id, state):
+            if state == 2: # 2 - checked
+                # if monitor_id not in hidden_displays:
+                #     hidden_displays.append(monitor_id)
+                if monitor_id in hidden_displays:
+                    hidden_displays.remove(monitor_id)
+            else: # 0 - unchecked
+                # if monitor_id in hidden_displays:
+                #     hidden_displays.remove(monitor_id)
+                if monitor_id not in hidden_displays:
+                    hidden_displays.append(monitor_id)
+            self.settings.hidden_displays = hidden_displays
+            logger.info(f"Updated hidden displays: {hidden_displays}")
 
-            def update_hidden(monitor_id, state):
-                current = list(getattr(self.settings, "hidden_displays", []))
-                if state == 2:  # checked -> visible
-                    if monitor_id in current:
-                        current.remove(monitor_id)
-                else:  # unchecked -> hidden
-                    if monitor_id not in current:
-                        current.append(monitor_id)
-                self.settings.hidden_displays = current
+        hide_displays_frame = SettingFrame(self, "Hide Displays")
+        for serial in monitors_order:
+            checkbox = QCheckBox(display_names[serial])
+            checkbox.setChecked(serial not in hidden_displays)
+            checkbox.stateChanged.connect(lambda state, s=serial: update_hidden_displays(s, state))
+            hide_displays_frame.content_layout.addWidget(checkbox)
+        general_tab.layout_.addWidget(hide_displays_frame)
 
-            hide_displays_frame = SettingFrame(self, "Hide Displays")
-            for serial in monitors_order:
-                cb = QCheckBox(display_names[serial])
-                cb.setChecked(serial not in hidden_displays)
-                cb.stateChanged.connect(lambda state, s=serial: update_hidden(s, state))
-                hide_displays_frame.content_layout.addWidget(cb)
-            tab.layout_.addWidget(hide_displays_frame)
 
-            # MARK: Rename Monitors
-            def save_monitor_name(monitor_id, new_name):
-                c_names = dict(getattr(self.settings, "custom_monitor_names", {}))
-                if 0 < len(new_name) <= 50:
-                    c_names[monitor_id] = new_name
-                elif len(new_name) == 0:
-                    c_names.pop(monitor_id, None)
-                self.settings.custom_monitor_names = c_names
 
-            rename_monitors_frame = SettingFrame(self, "Rename Monitors")
-            for serial in monitors_order:
-                row_frame = QWidget()
-                row_layout = QHBoxLayout(row_frame)
-                row_layout.setContentsMargins(0, 0, 0, 0)
+        # MARK: Rename Monitors
+        def save_name(monitor_id, new_name):
+            if 0 < len(new_name) <= 50:
+                custom_monitor_names[monitor_id] = new_name
+            elif len(new_name) == 0:
+                custom_monitor_names.pop(monitor_id, None)
+            logger.info(f"Updated names: {custom_monitor_names}")
+            # # self.show_main_window()
+            self.settings.custom_monitor_names = custom_monitor_names
 
-                icon = QLabel()
-                icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
-                row_layout.addWidget(icon)
+        rename_monitors_frame = SettingFrame(self, "Rename Monitors")
+        for serial in monitors_order:
+            row_frame = QWidget()
+            row_layout = QHBoxLayout(row_frame)
+            # row_frame.setStyleSheet("background-color: red")
+            row_layout.setContentsMargins(0, 0, 0, 0)
 
-                label = QLabel(monitors_dict[serial].display_name)
-                label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                row_layout.addWidget(label)
+            icon = QLabel()
+            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            row_layout.addWidget(icon)
 
-                entry = QLineEdit()
-                entry.setStyleSheet("padding: 4px 4px;")
-                entry.setPlaceholderText("Enter new name")
-                entry.setMaxLength(25)
-                entry.setText(custom_names.get(serial, ""))
-                entry.textChanged.connect(lambda text, s=serial: save_monitor_name(s, text))
-                row_layout.addWidget(entry)
+            label = QLabel(f"{monitors_dict[serial].display_name}")
+            # label.setStyleSheet("background-color: red")
+            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            row_layout.addWidget(label)
 
-                row_layout.setStretch(0, 0)
-                row_layout.setStretch(1, 1)
-                row_layout.setStretch(2, 1)
-                rename_monitors_frame.content_layout.addWidget(row_frame)
-            tab.layout_.addWidget(rename_monitors_frame)
+            entry = QLineEdit()
+            entry.setStyleSheet("padding: 4px 4px;")
+            entry.setPlaceholderText("Enter new name")
+            entry.setMaxLength(25)
+            placeholder = custom_monitor_names.get(serial, "")
+            entry.setText(placeholder)
+            entry.textChanged.connect(lambda text, serial=serial: save_name(serial, text))
+            row_layout.addWidget(entry)
 
-            # MARK: Reorder Monitors
-            reorder_frame = SettingFrame(self, "Reorder Monitors")
-            reorder_frame.content_layout.setContentsMargins(1, 0, 1, 3)
-            reorder_frame.content_layout.setSpacing(0)
+            row_layout.setStretch(0, 0)  # icon – only as much space as needed
+            row_layout.setStretch(1, 1)  # label – 50% of the remaining space
+            row_layout.setStretch(2, 1)  # entry – 50% of the remaining space
 
-            list_widget = QListWidget()
-            list_widget.setFrameShape(QFrame.Shape.NoFrame)
-            list_widget.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            item_h = 36
-            list_widget.setFixedHeight(len(monitors_order) * item_h)
-            list_widget.setStyleSheet("""
-                QListWidget { background: transparent; }
-                QListWidget::item { padding: 0px; border: none; }
-            """)
-            list_widget.setDragDropMode(QListWidget.DragDropMode.InternalMove)
+            rename_monitors_frame.content_layout.addWidget(row_frame)
+        general_tab.layout_.addWidget(rename_monitors_frame)
 
-            def save_order():
-                new_order = [list_widget.item(i).data(Qt.ItemDataRole.UserRole) for i in range(list_widget.count())]
-                self.settings.monitors_order = new_order
 
-            list_widget.model().rowsMoved.connect(save_order)
 
-            for serial in monitors_order:
-                item = QListWidgetItem()
-                item.setData(Qt.ItemDataRole.UserRole, serial)
-                item.setSizeHint(QSize(0, item_h))
+        # MARK: Reorder Monitors
+        def save_order():
+            monitors_order = [list_widget.item(i).data(Qt.ItemDataRole.UserRole) for i in range(list_widget.count())]
+            logger.info(f"New monitors_order: {monitors_order}")
+            self.settings.monitors_order = monitors_order
+            # self.show_main_window()
 
-                row_w = QWidget()
-                row_w.setFixedHeight(item_h)
-                r_layout = QHBoxLayout(row_w)
-                r_layout.setContentsMargins(8, 0, 8, 0)
+        reorder_monitors_frame = SettingFrame(self, "Reorder Monitors")
+        reorder_monitors_frame.content_layout.setContentsMargins(1, 0, 1, 3)
+        reorder_monitors_frame.content_layout.setSpacing(0)
 
-                icon = QLabel()
-                icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
-                icon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-                r_layout.addWidget(icon)
+        list_widget = QListWidget()
+        list_widget.setFrameShape(QFrame.Shape.NoFrame)
+        list_widget.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        
+        item_height = 36
+        list_widget.setFixedHeight(len(monitors_order) * item_height)
+        list_widget.setStyleSheet("""
+                                  QListWidget {
+                                      background: transparent;
+                                  }
+                                  QListWidget::item {
+                                      padding: 0px;
+                                      border: none;
+                                  }
+                                  """)
+        list_widget.setDragDropMode(QListWidget.DragDropMode.InternalMove)  # allow drag-and-drop
+        list_widget.model().rowsMoved.connect(save_order)
+        
+        # monitors_order = [1, 2, 3]
+        for serial in monitors_order:
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, serial)
 
-                lbl = QLabel(display_names[serial])
-                r_layout.addWidget(lbl)
+            widget = QWidget()
+            widget.setFixedHeight(item_height)
+            layout = QHBoxLayout(widget)
+            # layout.setContentsMargins(2, 0, 2, 0)
+            # layout.setContentsMargins(0, 0, 0, 0)
+            layout.setContentsMargins(8, 0, 8, 0)
 
-                list_widget.addItem(item)
-                list_widget.setItemWidget(item, row_w)
+            icon = QLabel()
+            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            icon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            layout.addWidget(icon)
 
-            reorder_frame.content_layout.addWidget(list_widget)
-            tab.layout_.addWidget(reorder_frame)
+            label = QLabel(display_names[serial])
+            # label = QLabel(f"Monitor {serial}")
+            layout.addWidget(label)
 
-        # 5. Reset Settings Frame
+            item.setSizeHint(QSize(0, item_height))
+            list_widget.addItem(item)
+            list_widget.setItemWidget(item, widget)
+
+        reorder_monitors_frame.content_layout.addWidget(list_widget)
+        general_tab.layout_.addWidget(reorder_monitors_frame)
+
+
+
+        # MARK: Reset Settings
         def confirm_and_delete():
             msg_box = QMessageBox(self)
-            msg_box.setIcon(QMessageBox.Icon.NoIcon)
+            msg_box.setIcon(QMessageBox.Icon.NoIcon)  # Без іконки
             msg_box.setWindowTitle("Confirm Reset")
             msg_box.setText("Are you sure you want to reset settings?\n"
                             "This action cannot be undone.\n\n"
                             "Changes will take effect after restarting the application.")
             msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             msg_box.setDefaultButton(QMessageBox.StandardButton.No)
-            if msg_box.exec() == QMessageBox.StandardButton.Yes:
+
+            reply = msg_box.exec()
+            if reply == QMessageBox.StandardButton.Yes:
                 self.settings.reset_to_defaults()
 
-        reset_frame = SettingButtonFrame(
-            title="Reset settings",
-            descr="Hit this button to clear config.",
-            button_text="Reset Settings",
-            callback=confirm_and_delete
-        )
-        tab.layout_.addWidget(reset_frame)
+        reset_settings_frame = SettingButtonFrame(title="Reset settings",
+                                                  descr="Hit this button to clear config.",
+                                                  button_text="Reset Settings",
+                                                  callback=confirm_and_delete)
+        general_tab.layout_.addWidget(reset_settings_frame)
 
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
     # -----------------------------------------------------------------
+    # MARK: _rebuild_tabs()
     def _rebuild_tabs(self):
         """Rebuilds all tabs from scratch to ensure complete theme consistency."""
+        monitors_info = get_monitors()
+
+        # Створюємо словник, де ключ — серійний номер
+        monitors_dict = {monitor.serial: monitor for monitor in monitors_info}
+        reg_order = self.settings.monitors_order
+        # Сортуємо список моніторів відповідно до порядку з реєстру
+        monitors_order = [serial for serial in reg_order if serial in monitors_dict]
+        # Додаємо монітори, яких немає в реєстрі, в кінець списку
+        monitors_order += [monitor.serial for monitor in monitors_info if monitor.serial not in monitors_order]
+        custom_monitor_names = self.settings.custom_monitor_names
+
+        display_names = {}
+        short_display_names = {}
+        for monitor in monitors_info:
+            serial = monitor.serial
+            if serial in custom_monitor_names:
+                display_names[serial] = f"{custom_monitor_names[serial]} ({monitor.display_name})"
+                short_display_names[serial] = custom_monitor_names[serial]
+            else:
+                display_names[serial] = monitor.display_name
+                short_display_names[serial] = monitor.display_name
+
+        self.monitors_info = monitors_info
+        self.monitors_dict = monitors_dict
+        self.monitors_order = monitors_order
+        self.custom_monitor_names = custom_monitor_names
+        self.display_names = display_names
+        self.short_display_names = short_display_names
+
         current_idx = self.stack.currentIndex() if hasattr(self, "stack") and self.stack.count() > 0 else 0
         while self.stack.count():
             widget = self.stack.widget(0)
