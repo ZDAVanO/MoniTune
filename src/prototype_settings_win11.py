@@ -255,31 +255,28 @@ class SettingsWindowModern(QMainWindow):
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav_list.setCurrentRow(0)
 
+        # Listen for real-time system theme changes
+        hints = QApplication.styleHints()
+        if hints:
+            hints.colorSchemeChanged.connect(self._on_color_scheme_changed)
+
         # Apply initial theme
         self.set_theme(self.theme)
-
-        # Fluent Mica Card styling: translucent background allows Mica to shine through
-        is_dark = (self.theme == "Dark")
-        card_bg = "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(255, 255, 255, 0.65)"
-        card_border = "rgba(255, 255, 255, 0.08)" if is_dark else "rgba(0, 0, 0, 0.08)"
-
-        self.setStyleSheet(f"""
-        QFrame#SettingFrame {{
-            background-color: {card_bg};
-            border: 1px solid {card_border};
-            border-radius: 8px;
-        }}
-        """)
 
     def __getattr__(self, name: str):
         if hasattr(self, "settings") and hasattr(self.settings, name):
             return getattr(self.settings, name)
         raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
 
+    def _on_color_scheme_changed(self, scheme):
+        new_theme = "Dark" if scheme == Qt.ColorScheme.Dark else "Light"
+        self.set_theme(new_theme)
+
     def update_autostart(self, checked=None): pass
     def update_central_widget(self, checked=None): pass
     def update_logging(self, checked=None): pass
-    def update_tab_widget(self, force=False): pass
+    def update_tab_widget(self, force=False):
+        self.set_theme(self.theme)
 
     def closeEvent(self, event):
         if self.main_window:
@@ -521,92 +518,31 @@ class SettingsWindowModern(QMainWindow):
         self.set_theme(new_theme)
 
     def set_theme(self, theme_name: str):
-        return
         """
         Switches between Dark and Light mode.
-        All colors derive from simple base tokens; no per-element micro-styling.
+        Relies strictly on PySide native styles; only applies Mica card translucency.
         """
         self.theme = theme_name
+        self.color_theme = theme_name
         is_dark = (self.theme == "Dark")
 
         # Update Windows 11 DWM Mica & Titlebar mode
         apply_windows_mica(self, is_dark=is_dark)
 
-        # Base contrast tokens (Dark vs Light)
-        text_color = "#ffffff" if is_dark else "#1a1a1a"
-        sub_color = "#999999" if is_dark else "#666666"
+        # Translucent Mica card tokens (no widget text or button color overrides)
         card_bg = "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(255, 255, 255, 0.65)"
-        card_border = "rgba(255, 255, 255, 0.10)" if is_dark else "rgba(0, 0, 0, 0.10)"
+        card_border = "rgba(255, 255, 255, 0.08)" if is_dark else "rgba(0, 0, 0, 0.08)"
 
         self.setStyleSheet(f"""
-        /* 1. Continuous Unified Canvas across the entire window */
-        QMainWindow, #CentralWidget, #Sidebar, #TabScrollArea, #TabOuterWidget, #ContentStack {{
-            background-color: transparent;
+        QFrame#SettingFrame {{
+            background-color: {card_bg};
+            border: 1px solid {card_border};
+            border-radius: 8px;
         }}
-        QWidget {{
-            font-family: 'Segoe UI', -apple-system, sans-serif;
-            color: {text_color};
-            font-size: 13px;
-        }}
-
-        /* 2. Navigation Items sit directly on the continuous canvas */
-        #NavList {{
-            background-color: transparent;
-            border: none;
-            outline: none;
-        }}
-        #NavList::item {{
-            color: {text_color};
-            border-radius: 6px;
-            padding-left: 10px;
-        }}
-        #NavList::item:hover {{
-            background-color: rgba(128, 128, 128, 0.08);
-        }}
-        #NavList::item:selected {{
-            background-color: rgba(128, 128, 128, 0.16);
-            font-weight: 600;
-        }}
-
-        /* 3. Typography */
-        #BrandTitle {{
-            font-size: 15px;
-            font-weight: bold;
-            color: {text_color};
-            padding-left: 8px;
-        }}
-        #PageTitle {{
-            font-size: 20px;
-            font-weight: bold;
-            color: {text_color};
-        }}
-        #PageSubtitle, #SectionTitle {{
-            font-size: 12px;
-            color: {sub_color};
-        }}
-
-        /* 4. Cards / Setting Frames */
         #SettingCardPlaceholder {{
             background-color: {card_bg};
             border: 1px dashed {card_border};
             border-radius: 6px;
-        }}
-        #PlaceholderLabel {{
-            color: {sub_color};
-            font-size: 13px;
-        }}
-
-        /* 5. Theme Toggle Button */
-        #ThemeToggleButton {{
-            background-color: rgba(128, 128, 128, 0.1);
-            border: 1px solid rgba(128, 128, 128, 0.2);
-            border-radius: 4px;
-            color: {text_color};
-            padding: 5px;
-            font-size: 12px;
-        }}
-        #ThemeToggleButton:hover {{
-            background-color: rgba(128, 128, 128, 0.18);
         }}
         """)
 
