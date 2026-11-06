@@ -32,7 +32,8 @@ from settings_window import (
     SettingButtonFrame,
     SettingToggleButton,
     PopupPositionFrame,
-    TimeAdjustmentFrame
+    TimeAdjustmentFrame,
+    PowerSavingLimitsFrame
 )
 from utils.monitor_utils import get_monitors
 import config as cfg
@@ -280,6 +281,9 @@ class SettingsWindowModern(QMainWindow):
     def update_central_widget(self, checked=None): pass
     def update_logging(self, checked=None): pass
     def execute_recent_task(self): pass
+    def on_sync_windows_energy_saver_toggled(self, checked=None): pass
+    def on_power_saving_enabled_toggled(self, checked=None): pass
+    def update_power_saving_limits(self): pass
 
     # MARK: save_adjustment_data()
     def save_adjustment_data(self):
@@ -330,6 +334,8 @@ class SettingsWindowModern(QMainWindow):
                 self._build_refresh_rate_tab(tab)
             elif name == "Brightness":
                 self._build_brightness_tab(tab)
+            elif name == "Power Saving":
+                self._build_power_saving_tab(tab)
             else:
                 placeholder_card = QFrame()
                 placeholder_card.setObjectName("SettingCardPlaceholder")
@@ -734,6 +740,60 @@ class SettingsWindowModern(QMainWindow):
         for time_str, brightness_data in reversed(saved_data.items()):
             # print(f"Adding frame with time: {time_str}, brightness: {brightness_data}")
             add_time_adjustment_frame(time_str, brightness_data)
+
+
+
+    # MARK: Power Saving Tab
+    def _build_power_saving_tab(self, power_saving_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
+
+        power_saving_frame = SettingFrame(
+            settings_window=self,
+            title="Enable Power Saving Limits",
+            descr="Limit maximum brightness on configured monitors when power saving is active."
+        )
+
+        sync_windows_frame = SettingToggleFrame(
+            main_window=main_window,
+            title="Follow Windows Energy Saver",
+            descr="Automatically activate power saving limits when Windows Energy Saver turns on, and deactivate when it turns off.",
+            setting_name="sync_windows_energy_saver",
+            reg_setting_name="SyncWindowsEnergySaver",
+            callback=getattr(main_window, "on_sync_windows_energy_saver_toggled", None)
+        )
+
+        limits_frame = PowerSavingLimitsFrame(
+            self, monitors_order, display_names
+        )
+
+        def on_limits_enabled(checked):
+            sync_windows_frame.setEnabled(checked)
+            limits_frame.setEnabled(checked)
+            if hasattr(main_window, "on_power_saving_enabled_toggled"):
+                main_window.on_power_saving_enabled_toggled(checked)
+
+        power_saving_toggle = SettingToggleButton(
+            main_window=main_window,
+            tool_tip="Enable or disable power saving brightness limits.",
+            setting_name="enable_power_saving_limits",
+            reg_setting_name="EnablePowerSavingLimits",
+            callback=on_limits_enabled
+        )
+        power_saving_frame.title_layout.addWidget(power_saving_toggle, alignment=Qt.AlignmentFlag.AlignRight)
+
+        sync_windows_frame.setEnabled(self.settings.enable_power_saving_limits)
+        limits_frame.setEnabled(self.settings.enable_power_saving_limits)
+
+        power_saving_frame.content_layout.addWidget(sync_windows_frame)
+        power_saving_frame.content_layout.addWidget(limits_frame)
+
+        power_saving_tab.layout_.addWidget(power_saving_frame)
 
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
