@@ -235,11 +235,12 @@ class SettingsWindowModern(QMainWindow):
         sidebar_layout.addWidget(self.nav_list)
         sidebar_layout.addStretch(1)
 
-        # Theme toggle button for previewing
-        self.theme_toggle_btn = QPushButton("Toggle Light / Dark")
-        self.theme_toggle_btn.setObjectName("ThemeToggleButton")
-        self.theme_toggle_btn.clicked.connect(self._toggle_theme)
-        sidebar_layout.addWidget(self.theme_toggle_btn)
+        # Theme toggle button for previewing (only in standalone mode)
+        if not self.main_window:
+            self.theme_toggle_btn = QPushButton("Toggle Light / Dark")
+            self.theme_toggle_btn.setObjectName("ThemeToggleButton")
+            self.theme_toggle_btn.clicked.connect(self._toggle_theme)
+            sidebar_layout.addWidget(self.theme_toggle_btn)
 
         root_layout.addWidget(sidebar)
 
@@ -250,27 +251,16 @@ class SettingsWindowModern(QMainWindow):
         self.stack.setObjectName("ContentStack")
         root_layout.addWidget(self.stack, 1)
 
-        self._build_tabs()
-
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
-        self.nav_list.setCurrentRow(0)
 
-        # Listen for real-time system theme changes
-        hints = QApplication.styleHints()
-        if hints:
-            hints.colorSchemeChanged.connect(self._on_color_scheme_changed)
-
-        # Apply initial theme
+        # Apply initial theme and build tabs
         self.set_theme(self.theme)
+        self.nav_list.setCurrentRow(0)
 
     def __getattr__(self, name: str):
         if hasattr(self, "settings") and hasattr(self.settings, name):
             return getattr(self.settings, name)
         raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
-
-    def _on_color_scheme_changed(self, scheme):
-        new_theme = "Dark" if scheme == Qt.ColorScheme.Dark else "Light"
-        self.set_theme(new_theme)
 
     def update_autostart(self, checked=None): pass
     def update_central_widget(self, checked=None): pass
@@ -513,6 +503,23 @@ class SettingsWindowModern(QMainWindow):
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
     # -----------------------------------------------------------------
+    def _rebuild_tabs(self):
+        """Rebuilds all tabs from scratch to ensure complete theme consistency."""
+        current_idx = self.stack.currentIndex() if hasattr(self, "stack") and self.stack.count() > 0 else 0
+        while self.stack.count():
+            widget = self.stack.widget(0)
+            self.stack.removeWidget(widget)
+            widget.deleteLater()
+
+        self._build_tabs()
+
+        if 0 <= current_idx < self.stack.count():
+            self.stack.setCurrentIndex(current_idx)
+            if hasattr(self, "nav_list"):
+                self.nav_list.blockSignals(True)
+                self.nav_list.setCurrentRow(current_idx)
+                self.nav_list.blockSignals(False)
+
     def _toggle_theme(self):
         new_theme = "Light" if self.theme == "Dark" else "Dark"
         self.set_theme(new_theme)
@@ -520,16 +527,26 @@ class SettingsWindowModern(QMainWindow):
     def set_theme(self, theme_name: str):
         """
         Switches between Dark and Light mode.
-        Relies strictly on PySide native styles; only applies Mica card translucency.
+        Synchronizes Qt colorScheme, window palette, Windows 11 Mica, and re-renders tabs.
         """
         self.theme = theme_name
         self.color_theme = theme_name
         is_dark = (self.theme == "Dark")
 
+        # Update Qt Application Color Scheme so native controls and text adapt
+        app = QApplication.instance()
+        if app:
+            hints = app.styleHints()
+            if hints and hasattr(hints, "setColorScheme"):
+                hints.setColorScheme(Qt.ColorScheme.Dark if is_dark else Qt.ColorScheme.Light)
+            self.setPalette(app.palette())
+            for child in self.findChildren(QWidget):
+                child.setPalette(app.palette())
+
         # Update Windows 11 DWM Mica & Titlebar mode
         apply_windows_mica(self, is_dark=is_dark)
 
-        # Translucent Mica card tokens (no widget text or button color overrides)
+        # Translucent Mica card tokens
         card_bg = "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(255, 255, 255, 0.65)"
         card_border = "rgba(255, 255, 255, 0.08)" if is_dark else "rgba(0, 0, 0, 0.08)"
 
@@ -545,6 +562,9 @@ class SettingsWindowModern(QMainWindow):
             border-radius: 6px;
         }}
         """)
+
+        # Re-render all tab contents with the new theme
+        self._rebuild_tabs()
 
 
 if __name__ == "__main__":
