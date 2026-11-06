@@ -26,15 +26,18 @@ from settings_window import (
     SettingToggleFrame, 
     BreakReminderSettingFrame, 
     TrayIconSelector,
-    SettingFrame
+    SettingFrame,
+    SettingButtonFrame
 )
+from utils.monitor_utils import get_monitors
 import config as cfg
 
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QScrollArea, QFrame, QStackedWidget, QListWidget,
-    QListWidgetItem, QSizePolicy
+    QListWidgetItem, QSizePolicy, QCheckBox, QLineEdit, QMessageBox
 )
+from PySide6.QtGui import QIcon
 from PySide6.QtCore import Qt, QSize
 
 
@@ -255,13 +258,17 @@ class SettingsWindowModern(QMainWindow):
         # Apply initial theme
         self.set_theme(self.theme)
 
-        # Path A styling: palette(...) based styling without if/else or hardcoded color tokens
-        self.setStyleSheet("""
-        QFrame#SettingFrame {
-            background-color: palette(window);
-            border: 1px solid palette(mid);
-            border-radius: 6px;
-        }
+        # Fluent Mica Card styling: translucent background allows Mica to shine through
+        is_dark = (self.theme == "Dark")
+        card_bg = "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(255, 255, 255, 0.65)"
+        card_border = "rgba(255, 255, 255, 0.08)" if is_dark else "rgba(0, 0, 0, 0.08)"
+
+        self.setStyleSheet(f"""
+        QFrame#SettingFrame {{
+            background-color: {card_bg};
+            border: 1px solid {card_border};
+            border-radius: 8px;
+        }}
         """)
 
     def __getattr__(self, name: str):
@@ -309,7 +316,7 @@ class SettingsWindowModern(QMainWindow):
     def _build_general_tab(self, tab: ModernTab):
         target = self.main_window or self
 
-        # 1. Startup & Window Behavior
+        # 1. Startup & Window Behavior toggles
         tab.layout_.addWidget(SettingToggleFrame(
             main_window=target,
             title="Launch on startup",
@@ -354,7 +361,7 @@ class SettingsWindowModern(QMainWindow):
             callback=getattr(target, "update_logging", None)
         ))
 
-        # 2. Break Reminder
+        # 2. Eye Break Reminder
         tab.layout_.addWidget(BreakReminderSettingFrame(target))
 
         # 3. Tray Icon Selector
@@ -362,6 +369,149 @@ class SettingsWindowModern(QMainWindow):
         tray_icon = getattr(self.settings, "tray_icon", "monitune")
         tray_selector.select_icon(tray_icon)
         tab.layout_.addWidget(tray_selector)
+
+        # 4. Monitor Management (Hide Displays, Rename, Reorder)
+        monitors_info = get_monitors()
+        if monitors_info:
+            monitors_dict = {m.serial: m for m in monitors_info}
+            reg_order = getattr(self.settings, "monitors_order", [])
+            monitors_order = [s for s in reg_order if s in monitors_dict]
+            monitors_order += [m.serial for m in monitors_info if m.serial not in monitors_order]
+            custom_names = getattr(self.settings, "custom_monitor_names", {})
+
+            display_names = {}
+            for m in monitors_info:
+                s = m.serial
+                if s in custom_names:
+                    display_names[s] = f"{custom_names[s]} ({m.display_name})"
+                else:
+                    display_names[s] = m.display_name
+
+            # MARK: Hide Displays
+            hidden_displays = list(getattr(self.settings, "hidden_displays", []))
+
+            def update_hidden(monitor_id, state):
+                current = list(getattr(self.settings, "hidden_displays", []))
+                if state == 2:  # checked -> visible
+                    if monitor_id in current:
+                        current.remove(monitor_id)
+                else:  # unchecked -> hidden
+                    if monitor_id not in current:
+                        current.append(monitor_id)
+                self.settings.hidden_displays = current
+
+            hide_displays_frame = SettingFrame(self, "Hide Displays")
+            for serial in monitors_order:
+                cb = QCheckBox(display_names[serial])
+                cb.setChecked(serial not in hidden_displays)
+                cb.stateChanged.connect(lambda state, s=serial: update_hidden(s, state))
+                hide_displays_frame.content_layout.addWidget(cb)
+            tab.layout_.addWidget(hide_displays_frame)
+
+            # MARK: Rename Monitors
+            def save_monitor_name(monitor_id, new_name):
+                c_names = dict(getattr(self.settings, "custom_monitor_names", {}))
+                if 0 < len(new_name) <= 50:
+                    c_names[monitor_id] = new_name
+                elif len(new_name) == 0:
+                    c_names.pop(monitor_id, None)
+                self.settings.custom_monitor_names = c_names
+
+            rename_monitors_frame = SettingFrame(self, "Rename Monitors")
+            for serial in monitors_order:
+                row_frame = QWidget()
+                row_layout = QHBoxLayout(row_frame)
+                row_layout.setContentsMargins(0, 0, 0, 0)
+
+                icon = QLabel()
+                icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+                row_layout.addWidget(icon)
+
+                label = QLabel(monitors_dict[serial].display_name)
+                label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+                row_layout.addWidget(label)
+
+                entry = QLineEdit()
+                entry.setStyleSheet("padding: 4px 4px;")
+                entry.setPlaceholderText("Enter new name")
+                entry.setMaxLength(25)
+                entry.setText(custom_names.get(serial, ""))
+                entry.textChanged.connect(lambda text, s=serial: save_monitor_name(s, text))
+                row_layout.addWidget(entry)
+
+                row_layout.setStretch(0, 0)
+                row_layout.setStretch(1, 1)
+                row_layout.setStretch(2, 1)
+                rename_monitors_frame.content_layout.addWidget(row_frame)
+            tab.layout_.addWidget(rename_monitors_frame)
+
+            # MARK: Reorder Monitors
+            reorder_frame = SettingFrame(self, "Reorder Monitors")
+            reorder_frame.content_layout.setContentsMargins(1, 0, 1, 3)
+            reorder_frame.content_layout.setSpacing(0)
+
+            list_widget = QListWidget()
+            list_widget.setFrameShape(QFrame.Shape.NoFrame)
+            list_widget.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            item_h = 36
+            list_widget.setFixedHeight(len(monitors_order) * item_h)
+            list_widget.setStyleSheet("""
+                QListWidget { background: transparent; }
+                QListWidget::item { padding: 0px; border: none; }
+            """)
+            list_widget.setDragDropMode(QListWidget.DragDropMode.InternalMove)
+
+            def save_order():
+                new_order = [list_widget.item(i).data(Qt.ItemDataRole.UserRole) for i in range(list_widget.count())]
+                self.settings.monitors_order = new_order
+
+            list_widget.model().rowsMoved.connect(save_order)
+
+            for serial in monitors_order:
+                item = QListWidgetItem()
+                item.setData(Qt.ItemDataRole.UserRole, serial)
+                item.setSizeHint(QSize(0, item_h))
+
+                row_w = QWidget()
+                row_w.setFixedHeight(item_h)
+                r_layout = QHBoxLayout(row_w)
+                r_layout.setContentsMargins(8, 0, 8, 0)
+
+                icon = QLabel()
+                icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+                icon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                r_layout.addWidget(icon)
+
+                lbl = QLabel(display_names[serial])
+                r_layout.addWidget(lbl)
+
+                list_widget.addItem(item)
+                list_widget.setItemWidget(item, row_w)
+
+            reorder_frame.content_layout.addWidget(list_widget)
+            tab.layout_.addWidget(reorder_frame)
+
+        # 5. Reset Settings Frame
+        def confirm_and_delete():
+            msg_box = QMessageBox(self)
+            msg_box.setIcon(QMessageBox.Icon.NoIcon)
+            msg_box.setWindowTitle("Confirm Reset")
+            msg_box.setText("Are you sure you want to reset settings?\n"
+                            "This action cannot be undone.\n\n"
+                            "Changes will take effect after restarting the application.")
+            msg_box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            msg_box.setDefaultButton(QMessageBox.StandardButton.No)
+            if msg_box.exec() == QMessageBox.StandardButton.Yes:
+                self.settings.reset_to_defaults()
+
+        reset_frame = SettingButtonFrame(
+            title="Reset settings",
+            descr="Hit this button to clear config.",
+            button_text="Reset Settings",
+            callback=confirm_and_delete
+        )
+        tab.layout_.addWidget(reset_frame)
 
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
