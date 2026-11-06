@@ -3,18 +3,19 @@ MoniTune - Modern Settings Window Skeleton (Windows 11 Unified Canvas)
 ======================================================================
 
 Key design properties:
-1. Unified Canvas (like native Windows 11 Settings):
+1. Centered Content on Wide Windows:
+   - Content container is strictly centered with equal stretch margins on both sides.
+   - Max-width capped at 680px so it never over-stretches.
+
+2. Smooth Shrinking on Small Windows (No Clipping):
+   - When resized down to minimum size, container shrinks smoothly with the window.
+   - No clipping on the right edge (word-wrap enabled).
+   - Sidebar width is compact (165px), keeping tabs and content well-balanced.
+
+3. Unified Canvas (like native Windows 11 Settings):
    - Sidebar has NO distinct background color and NO separator line.
    - The entire window shares the exact same continuous Mica surface.
-   - Navigation items sit directly on the window canvas with subtle pill selection.
-
-2. Minimal styling & zero boilerplate:
-   - Uses PySide default palette & neutral alpha styling (rgba(128, 128, 128, ...))
-     that automatically looks correct in both Dark and Light themes.
-   - No individual element hardcoded colors to maintain.
-
-3. Live Theme & Mica Integration:
-   - Synchronizes DWM Mica backdrop & titlebar mode (Dark / Light).
+   - Neutral styling for both Dark & Light themes.
 """
 
 import sys
@@ -91,13 +92,14 @@ class ModernTab(QScrollArea):
         outer_widget = QWidget()
         outer_widget.setObjectName("TabOuterWidget")
         outer_layout = QHBoxLayout(outer_widget)
-        outer_layout.setContentsMargins(18, 18, 18, 20)
+        outer_layout.setContentsMargins(8, 14, 8, 20)
 
-        # Left stretch for horizontal centering
+        # 1. Left stretch space to center container on wide windows
         outer_layout.addStretch(1)
 
-        # Main content container:
-        # Capped at 680px for widescreen readability, shrinks smoothly on small screens
+        # 2. Main content container:
+        #    - maximumWidth(680) keeps it centered and readable on wide windows
+        #    - Expanding size policy allows it to shrink smoothly on small windows
         self.container = QWidget()
         self.container.setMaximumWidth(680)
         self.container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -120,12 +122,13 @@ class ModernTab(QScrollArea):
             sub_label.setWordWrap(True)
             self.layout_.addWidget(sub_label)
 
-        self.layout_.addSpacing(6)
+        self.layout_.addSpacing(4)
 
-        # Center container
+        # High stretch factor (100) ensures container takes full width up to 680px,
+        # then side stretches take over equally to keep it strictly centered
         outer_layout.addWidget(self.container, 100, Qt.AlignmentFlag.AlignTop)
 
-        # Right stretch for horizontal centering
+        # 3. Right stretch space to center container on wide windows
         outer_layout.addStretch(1)
 
         self.setWidget(outer_widget)
@@ -145,8 +148,8 @@ class SettingsWindowModern(QMainWindow):
     """
     Modern Settings Window with unified Windows 11 background:
     - Sidebar and content share the exact same continuous canvas.
-    - No separator line.
-    - Automatic neutral styling for both Dark & Light themes.
+    - Centered content on wide windows.
+    - Responsive width: shrinks smoothly without clipping.
     """
 
     TABS = [
@@ -165,7 +168,7 @@ class SettingsWindowModern(QMainWindow):
 
         self.setWindowTitle("Settings")
         self.resize(900, 620)
-        self.setMinimumSize(680, 420)
+        self.setMinimumSize(640, 400)
 
         # Enable translucency so Windows 11 Mica backdrop is continuous across the window
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -175,15 +178,15 @@ class SettingsWindowModern(QMainWindow):
         self.setCentralWidget(central_widget)
 
         root_layout = QHBoxLayout(central_widget)
-        root_layout.setContentsMargins(12, 12, 12, 12)
-        root_layout.setSpacing(12)
+        root_layout.setContentsMargins(10, 10, 10, 10)
+        root_layout.setSpacing(6)
 
         # -------------------------------------------------------------
-        # 1. Left Sidebar (Unified Canvas - No separate background)
+        # 1. Left Sidebar (Compact 165px, Unified Canvas)
         # -------------------------------------------------------------
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(200)
+        sidebar.setFixedWidth(165)
 
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(4, 6, 4, 6)
@@ -224,7 +227,6 @@ class SettingsWindowModern(QMainWindow):
 
         # -------------------------------------------------------------
         # 2. Right Content Stack (QStackedWidget)
-        # Notice: NO separator line between sidebar and content area!
         # -------------------------------------------------------------
         self.stack = QStackedWidget()
         self.stack.setObjectName("ContentStack")
@@ -257,6 +259,7 @@ class SettingsWindowModern(QMainWindow):
                 f"Plug existing MoniTune SettingFrames here via tab.layout_.addWidget(...)"
             )
             label.setObjectName("PlaceholderLabel")
+            label.setWordWrap(True)  # Essential: allows card to shrink smoothly on narrow windows
             card_layout.addWidget(label)
 
             tab.layout_.addWidget(placeholder_card)
@@ -306,7 +309,7 @@ class SettingsWindowModern(QMainWindow):
         #NavList::item {{
             color: {text_color};
             border-radius: 6px;
-            padding-left: 12px;
+            padding-left: 10px;
         }}
         #NavList::item:hover {{
             background-color: rgba(128, 128, 128, 0.08);
