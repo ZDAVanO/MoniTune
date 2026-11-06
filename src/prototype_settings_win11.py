@@ -304,6 +304,8 @@ class SettingsWindowModern(QMainWindow):
             tab = ModernTab(title=name, subtitle=subtitle)
             if name == "General":
                 self._build_general_tab(tab)
+            elif name == "Refresh Rate":
+                self._build_refresh_rate_tab(tab)
             else:
                 placeholder_card = QFrame()
                 placeholder_card.setObjectName("SettingCardPlaceholder")
@@ -529,6 +531,84 @@ class SettingsWindowModern(QMainWindow):
                                                   button_text="Reset Settings",
                                                   callback=confirm_and_delete)
         general_tab.layout_.addWidget(reset_settings_frame)
+
+
+
+    # MARK: Refresh Rate Tab
+    def _build_refresh_rate_tab(self, refresh_rate_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
+
+        refresh_rate_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window,
+                                                                title="Show Refresh Rates",
+                                                                descr="Show buttons to change refresh rate of monitors.",
+                                                                setting_name="show_refresh_rates",
+                                                                reg_setting_name="ShowRefreshRates"))
+
+
+        # MARK: Exclude Refresh Rates
+        excluded_rates = self.settings.excluded_rates
+        logger.info(f"Excluded refresh rates: {excluded_rates}")
+
+        # Function to update the excluded list
+        def update_excluded_rates(state, rate, serial):
+            logger.info(f"state: {state}, rate: {rate}, ")
+
+            # Ensure the serial key exists
+            if serial not in excluded_rates:
+                excluded_rates[serial] = []
+
+            if state == 2: # If the switch is on
+                if rate in excluded_rates[serial]:
+                    excluded_rates[serial].remove(rate)
+            else:  # If the switch is off
+                if rate not in excluded_rates[serial]:
+                    excluded_rates[serial].append(rate)
+
+            self.settings.excluded_rates = excluded_rates
+            logger.info(f"Updated excluded list: {excluded_rates}")
+
+        exclude_rr_frame = SettingFrame(self, "Exclude Refresh Rates")
+
+        # for monitor in monitors_info:
+        for serial in monitors_order:
+            monitor = monitors_dict[serial]
+            available_rates = sorted(set(monitor.available_refresh_rates))
+
+            exclude_rr_monitor_frame = SettingFrame(self)
+            # exclude_rr_monitor_frame.title_layout.setSpacing(6)
+
+            icon = QLabel()
+            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            exclude_rr_monitor_frame.title_layout.addWidget(icon)
+
+            rr_label = QLabel(display_names[serial])
+            exclude_rr_monitor_frame.title_layout.addWidget(rr_label)
+            exclude_rr_monitor_frame.title_layout.addStretch()  # push the label to the left
+
+            for rate in available_rates:
+                rate_checkbox = QCheckBox(f"{rate} Hz")
+                exclude_rr_monitor_frame.content_layout.addWidget(rate_checkbox)
+
+                if serial in excluded_rates:
+                    if rate not in excluded_rates[serial]:
+                        rate_checkbox.setChecked(True)
+                else:
+                    rate_checkbox.setChecked(True)
+                
+                rate_checkbox.stateChanged.connect(lambda state, 
+                                                   rate=rate, 
+                                                   ms=serial: 
+                                                   update_excluded_rates(state, rate, ms))
+                
+            exclude_rr_frame.content_layout.addWidget(exclude_rr_monitor_frame)
+
+        refresh_rate_tab.layout_.addWidget(exclude_rr_frame)
 
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
