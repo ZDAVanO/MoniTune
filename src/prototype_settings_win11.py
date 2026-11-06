@@ -1,7 +1,4 @@
 """
-MoniTune - Modern Settings Window Skeleton (Windows 11 Unified Canvas)
-======================================================================
-
 Key design properties:
 1. Centered Content on Wide Windows:
    - Content container is strictly centered with equal stretch margins on both sides.
