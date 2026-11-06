@@ -132,6 +132,8 @@ class ModernTab(QScrollArea):
         outer_layout.addStretch(1)
 
         self.setWidget(outer_widget)
+        self.viewport().setAutoFillBackground(False)
+        outer_widget.setAutoFillBackground(False)
 
     def add_widget(self, widget: QWidget):
         self.layout_.addWidget(widget)
@@ -202,6 +204,8 @@ class SettingsWindowModern(QMainWindow):
         self.nav_list = QListWidget()
         self.nav_list.setObjectName("NavList")
         self.nav_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.nav_list.setFrameShape(QFrame.Shape.NoFrame)
+        self.nav_list.viewport().setAutoFillBackground(False)
         self.nav_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.nav_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
@@ -273,6 +277,7 @@ class SettingsWindowModern(QMainWindow):
         self.set_theme(new_theme)
 
     def set_theme(self, theme_name: str):
+        return
         """
         Switches between Dark and Light mode.
         All colors derive from simple base tokens; no per-element micro-styling.
@@ -364,6 +369,7 @@ class SettingsWindowModern(QMainWindow):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-    window = SettingsWindowModern(initial_theme="Dark")
+    # window = SettingsWindowModern(initial_theme="Dark")
+    window = SettingsWindowModern()
     window.show()
     sys.exit(app.exec())
