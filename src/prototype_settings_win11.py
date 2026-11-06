@@ -21,6 +21,14 @@ Key design properties:
 import sys
 import ctypes
 from ctypes import c_int, byref, Structure
+from services.settings_manager import get_settings
+from settings_window import (
+    SettingToggleFrame, 
+    BreakReminderSettingFrame, 
+    TrayIconSelector,
+    SettingFrame
+)
+import config as cfg
 
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
@@ -164,9 +172,12 @@ class SettingsWindowModern(QMainWindow):
         ("About", "Application information, updates, and repository."),
     ]
 
-    def __init__(self, initial_theme: str = "Dark"):
+    def __init__(self, main_window=None, initial_theme: str = "Dark"):
         super().__init__()
-        self.theme = initial_theme  # "Dark" or "Light"
+        self.main_window = main_window
+        self.theme = getattr(main_window, "theme", initial_theme) if main_window else initial_theme
+        self.color_theme = getattr(main_window, "color_theme", self.theme) if main_window else self.theme
+        self.settings = getattr(main_window, "settings", None) or get_settings()
 
         self.setWindowTitle("Settings")
         self.resize(900, 620)
@@ -244,6 +255,30 @@ class SettingsWindowModern(QMainWindow):
         # Apply initial theme
         self.set_theme(self.theme)
 
+        # Path A styling: palette(...) based styling without if/else or hardcoded color tokens
+        self.setStyleSheet("""
+        QFrame#SettingFrame {
+            background-color: palette(window);
+            border: 1px solid palette(mid);
+            border-radius: 6px;
+        }
+        """)
+
+    def __getattr__(self, name: str):
+        if hasattr(self, "settings") and hasattr(self.settings, name):
+            return getattr(self.settings, name)
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+
+    def update_autostart(self, checked=None): pass
+    def update_central_widget(self, checked=None): pass
+    def update_logging(self, checked=None): pass
+    def update_tab_widget(self, force=False): pass
+
+    def closeEvent(self, event):
+        if self.main_window:
+            self.main_window.settings_window = None
+        super().closeEvent(event)
+
     def showEvent(self, event):
         super().showEvent(event)
         apply_windows_mica(self, is_dark=(self.theme == "Dark"))
@@ -252,22 +287,81 @@ class SettingsWindowModern(QMainWindow):
         """Instantiate ModernTab pages."""
         for name, subtitle in self.TABS:
             tab = ModernTab(title=name, subtitle=subtitle)
+            if name == "General":
+                self._build_general_tab(tab)
+            else:
+                placeholder_card = QFrame()
+                placeholder_card.setObjectName("SettingCardPlaceholder")
+                card_layout = QVBoxLayout(placeholder_card)
+                card_layout.setContentsMargins(14, 14, 14, 14)
 
-            placeholder_card = QFrame()
-            placeholder_card.setObjectName("SettingCardPlaceholder")
-            card_layout = QVBoxLayout(placeholder_card)
-            card_layout.setContentsMargins(14, 14, 14, 14)
+                label = QLabel(
+                    f"Content for '{name}' tab.\n"
+                    f"Plug existing MoniTune SettingFrames here via tab.layout_.addWidget(...)"
+                )
+                label.setObjectName("PlaceholderLabel")
+                label.setWordWrap(True)  # Essential: allows card to shrink smoothly on narrow windows
+                card_layout.addWidget(label)
 
-            label = QLabel(
-                f"Content for '{name}' tab.\n"
-                f"Plug existing MoniTune SettingFrames here via tab.layout_.addWidget(...)"
-            )
-            label.setObjectName("PlaceholderLabel")
-            label.setWordWrap(True)  # Essential: allows card to shrink smoothly on narrow windows
-            card_layout.addWidget(label)
-
-            tab.layout_.addWidget(placeholder_card)
+                tab.layout_.addWidget(placeholder_card)
             self.stack.addWidget(tab)
+
+    def _build_general_tab(self, tab: ModernTab):
+        target = self.main_window or self
+
+        # 1. Startup & Window Behavior
+        tab.layout_.addWidget(SettingToggleFrame(
+            main_window=target,
+            title="Launch on startup",
+            descr=None,
+            setting_name="launch_on_startup",
+            reg_setting_name="LaunchOnStartup",
+            callback=getattr(target, "update_autostart", None)
+        ))
+
+        tab.layout_.addWidget(SettingToggleFrame(
+            main_window=target,
+            title="Rounded Corners",
+            descr="Enable rounded corners for the main window.",
+            setting_name="enable_rounded_corners",
+            reg_setting_name="EnableRoundedCorners",
+            callback=getattr(target, "update_central_widget", None)
+        ))
+
+        tab.layout_.addWidget(SettingToggleFrame(
+            main_window=target,
+            title="Show Resolutions",
+            descr="Show resolution selector for each monitor.",
+            setting_name="show_resolution",
+            reg_setting_name="ShowResolution"
+        ))
+
+        tab.layout_.addWidget(SettingToggleFrame(
+            main_window=target,
+            title="Fusion Theme [Experimental]",
+            descr="Enable Fusion theme. Requires app restart.",
+            setting_name="enable_fusion_theme",
+            reg_setting_name="EnableFusionTheme",
+            after_restart=True
+        ))
+
+        tab.layout_.addWidget(SettingToggleFrame(
+            main_window=target,
+            title="Enable Logging",
+            descr="Save application logs to MoniTune.log file.",
+            setting_name="enable_logging",
+            reg_setting_name="EnableLogging",
+            callback=getattr(target, "update_logging", None)
+        ))
+
+        # 2. Break Reminder
+        tab.layout_.addWidget(BreakReminderSettingFrame(target))
+
+        # 3. Tray Icon Selector
+        tray_selector = TrayIconSelector(target)
+        tray_icon = getattr(self.settings, "tray_icon", "monitune")
+        tray_selector.select_icon(tray_icon)
+        tab.layout_.addWidget(tray_selector)
 
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)

@@ -28,7 +28,8 @@ from PySide6.QtWidgets import (
 )
 
 from system_tray_icon import SystemTrayIcon
-from settings_window import SettingsWindow 
+# from settings_window import SettingsWindow 
+from prototype_settings_win11 import SettingsWindowModern as SettingsWindow
 
 from custom_widgets import (
     ButtonGridFrame,
@@ -845,7 +846,8 @@ class MainWindow(QMainWindow):
         if self.settings_window:
             self.settings_window.theme = theme
             self.settings_window.color_theme = self.color_theme
-            self.settings_window.update_tab_widget(force=True)
+            if hasattr(self.settings_window, "update_tab_widget"):
+                self.settings_window.update_tab_widget(force=True)
 
 
 
