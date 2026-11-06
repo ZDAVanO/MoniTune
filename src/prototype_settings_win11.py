@@ -418,6 +418,8 @@ class SettingsWindowModern(QMainWindow):
                 self._build_power_saving_tab(tab)
             elif name == "Profiles":
                 self._build_profiles_tab(tab)
+            elif name in ("DDC / CI", "DDC/CI"):
+                self._build_ddc_ci_tab(tab)
             else:
                 placeholder_card = QFrame()
                 placeholder_card.setObjectName("SettingCardPlaceholder")
@@ -1060,6 +1062,18 @@ class SettingsWindowModern(QMainWindow):
         self.populate_ignored_processes()
 
         profiles_tab.layout_.addWidget(ignored_frame)
+
+
+
+    # MARK: DDC/CI Tab
+    def _build_ddc_ci_tab(self, dcc_ci_tab: ModernTab):
+        main_window = self.main_window or self
+
+        dcc_ci_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window,
+                                                          title="Show Contrast Sliders [Experimental]",
+                                                          descr=None, # tool_tip="Show sliders to change contrast"
+                                                          setting_name="show_contrast_sliders",
+                                                          reg_setting_name="ShowContrastSliders"))
 
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
