@@ -21,6 +21,7 @@ Key design properties:
 import sys
 import time
 import logging
+from pathlib import Path
 import ctypes
 from ctypes import c_int, byref, Structure
 from services.settings_manager import get_settings
@@ -33,15 +34,19 @@ from settings_window import (
     SettingToggleButton,
     PopupPositionFrame,
     TimeAdjustmentFrame,
-    PowerSavingLimitsFrame
+    PowerSavingLimitsFrame,
+    ProfileFrame,
+    IgnoredProcessRow
 )
+from custom_widgets import FadingWidget
 from utils.monitor_utils import get_monitors
 import config as cfg
 
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QScrollArea, QFrame, QStackedWidget, QListWidget,
-    QListWidgetItem, QSizePolicy, QCheckBox, QLineEdit, QMessageBox
+    QListWidgetItem, QSizePolicy, QCheckBox, QLineEdit, QMessageBox,
+    QFileDialog, QSpinBox
 )
 from PySide6.QtGui import QIcon
 from PySide6.QtCore import Qt, QSize, QTimer
@@ -268,6 +273,12 @@ class SettingsWindowModern(QMainWindow):
         self.time_adjustment_data = {}  # Dictionary to store time and brightness data
         self.time_adjustment_frames = []  # List to store TimeAdjustmentFrame instances
 
+        self.profiles_data = {}
+        self.profiles_frames = []
+        self.ap_timer = None
+        self.active_process = ""
+        self.exe_path = ""
+
         # Apply initial theme and build tabs
         self.set_theme(self.theme)
         self.nav_list.setCurrentRow(0)
@@ -284,6 +295,7 @@ class SettingsWindowModern(QMainWindow):
     def on_sync_windows_energy_saver_toggled(self, checked=None): pass
     def on_power_saving_enabled_toggled(self, checked=None): pass
     def update_power_saving_limits(self): pass
+    def toggle_process_listener(self, checked=None): pass
 
     # MARK: save_adjustment_data()
     def save_adjustment_data(self):
@@ -299,6 +311,61 @@ class SettingsWindowModern(QMainWindow):
         logger.info(f"Collected time adjustment data: {sorted_time_adjustment_data}")
         self.settings.time_adjustment_data = sorted_time_adjustment_data
 
+
+    # MARK: save_profiles_data()
+    def save_profiles_data(self):
+        self.profiles_data = {}
+        for frame in self.profiles_frames:
+            data = frame.get_data()
+            path = data["path"]
+            brightness_data = data["brightness_data"]
+            enabled = data.get("enabled", True)
+            if path != "":
+                resolved_path = str(Path(path).resolve())
+            else:
+                resolved_path = ""
+            self.profiles_data[resolved_path] = {
+                "enabled": enabled,
+                "brightness_data": brightness_data
+            }
+
+        logger.info(f"Collected profiles data: {self.profiles_data}")
+        self.settings.profiles_data = self.profiles_data
+
+    # MARK: Ignored processes helpers
+    def add_ignored_process(self, pattern: str):
+        if not pattern:
+            return
+        cleaned = pattern.strip().strip('"').strip("'")
+        if not cleaned:
+            return
+        current = list(self.settings.ignored_processes)
+        if any(p.lower() == cleaned.lower() for p in current):
+            logger.info(f"Process already in ignored list: {cleaned}")
+            return
+        current.append(cleaned)
+        self.settings.ignored_processes = current
+        self.populate_ignored_processes()
+
+    def remove_ignored_process(self, pattern: str):
+        cleaned = pattern.strip().strip('"').strip("'")
+        current = [p for p in self.settings.ignored_processes if p.lower() != cleaned.lower()]
+        self.settings.ignored_processes = current
+        self.populate_ignored_processes()
+
+    def populate_ignored_processes(self):
+        if not hasattr(self, "ignored_list_layout"):
+            return
+        while self.ignored_list_layout.count():
+            item = self.ignored_list_layout.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        for pattern in self.settings.ignored_processes:
+            row = IgnoredProcessRow(self, pattern)
+            self.ignored_list_layout.addWidget(row)
+
     # MARK: showEvent()
     def showEvent(self, event):
         logger.info("Settings window opened")
@@ -306,9 +373,18 @@ class SettingsWindowModern(QMainWindow):
         super().showEvent(event)
         apply_windows_mica(self, is_dark=(self.theme == "Dark"))
 
+        if self.ap_timer and (not self.ap_timer.isActive()):
+            self.ap_timer.start(1000)
+            logger.info("ap_timer started")
+
     # MARK: closeEvent()
     def closeEvent(self, event):
         logger.info("Settings window closed and unloaded")
+
+        if self.ap_timer and self.ap_timer.isActive():
+            self.ap_timer.stop()
+            logger.info("ap_timer stopped")
+
         if self.main_window:
             self.main_window.settings_window = None
         super().closeEvent(event)
@@ -317,6 +393,10 @@ class SettingsWindowModern(QMainWindow):
     def hideEvent(self, event):
         super().hideEvent(event)
         logger.info("Settings window hidden")
+
+        if self.ap_timer:
+            self.ap_timer.stop()
+            logger.info("ap_timer stopped")
 
     # MARK: update_tab_widget()
     def update_tab_widget(self, force=False):
@@ -336,6 +416,8 @@ class SettingsWindowModern(QMainWindow):
                 self._build_brightness_tab(tab)
             elif name == "Power Saving":
                 self._build_power_saving_tab(tab)
+            elif name == "Profiles":
+                self._build_profiles_tab(tab)
             else:
                 placeholder_card = QFrame()
                 placeholder_card.setObjectName("SettingCardPlaceholder")
@@ -795,6 +877,190 @@ class SettingsWindowModern(QMainWindow):
 
         power_saving_tab.layout_.addWidget(power_saving_frame)
 
+
+
+    # MARK: Profiles Tab
+    def _build_profiles_tab(self, profiles_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
+
+        profiles_frame = SettingFrame(self, "Profiles", "Automatically adjust brightness depending on the focused app.")
+        profiles_toggle = SettingToggleButton(main_window,
+                                       "Automatically adjust brightness depending on the focused app.",
+                                       "enable_profiles",
+                                       "EnableProfiles",
+                                       callback=getattr(main_window, "toggle_process_listener", None)
+                                       )
+        # profiles_frame.title_layout.addStretch()
+        profiles_frame.title_layout.addWidget(profiles_toggle)
+
+
+        def add_profile_frame(path=None, brightness_data=None, highlight=False, enabled=True):
+            frame = ProfileFrame(self, monitors_order, display_names, path, brightness_data, enabled=enabled)
+            self.profiles_frames.append(frame)
+            center_layout.insertWidget(1, frame) # Add to the top
+            # Highlight the newly added frame
+            if highlight:
+                frame.highlight_frame()
+
+        def update_ap_line_edit():
+            path = getattr(main_window, "active_process", "")
+            if path == getattr(main_window, "exe_path", ""):
+                logger.debug(f"update_ap_line_edit MoniTune is active ({path})")
+                return
+            logger.debug(f"update_ap_line_edit: {path}")
+            ap_line_edit.setText(path)
+
+        # active process frame
+        ap_frame = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        ap_frame_layout = QHBoxLayout(ap_frame)
+
+        ap_frame_label = QLabel("Active app:")
+        ap_frame_layout.addWidget(ap_frame_label)
+
+        ap_line_edit = QLineEdit()
+        ap_frame_layout.addWidget(ap_line_edit, stretch=1)
+
+        ap_copy_btn = QPushButton("Copy")
+        ap_copy_btn.setStyleSheet("padding: 4px 10px;")
+        ap_copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(ap_line_edit.text()))
+        ap_frame_layout.addWidget(ap_copy_btn)
+
+        ap_add_btn = QPushButton("Add")
+        ap_add_btn.setStyleSheet("padding: 4px 10px;")
+        ap_add_btn.clicked.connect(lambda: (add_profile_frame(path=ap_line_edit.text(), highlight=True), 
+                                            self.save_profiles_data()))
+        ap_frame_layout.addWidget(ap_add_btn)
+        ap_ignore_btn = QPushButton("Ignore")
+        ap_ignore_btn.setStyleSheet("padding: 4px 10px;")
+        ap_ignore_btn.setToolTip("Add the active app to the ignored processes list")
+        ap_ignore_btn.clicked.connect(lambda: self.add_ignored_process(ap_line_edit.text()))
+        ap_frame_layout.addWidget(ap_ignore_btn)
+
+        self.ap_timer = QTimer()
+        self.ap_timer.timeout.connect(update_ap_line_edit)
+        self.ap_timer.start(1000)
+
+        profiles_frame.content_layout.addWidget(ap_frame)
+
+        # Debounce / Switch delay row
+        delay_row = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        delay_layout = QHBoxLayout(delay_row)
+        delay_label = QLabel("Switch delay:")
+        delay_layout.addWidget(delay_label)
+        delay_layout.addStretch()
+
+        delay_spinbox = QSpinBox()
+        delay_spinbox.setRange(0, 2000)
+        delay_spinbox.setSingleStep(50)
+        delay_spinbox.setSuffix(" ms")
+        delay_spinbox.setFixedWidth(100)
+        delay_spinbox.setValue(self.settings.profile_switch_delay_ms)
+        delay_spinbox.setToolTip("Wait time before applying profile or restoring brightness on window focus change.\nPrevents flicker when Alt-Tabbing rapidly or clicking the taskbar/tray.")
+        delay_spinbox.valueChanged.connect(lambda val: setattr(self.settings, "profile_switch_delay_ms", val))
+        delay_layout.addWidget(delay_spinbox)
+
+        profiles_frame.content_layout.addWidget(delay_row)
+
+        # Profile path matching guide / examples
+        hint_frame = QWidget()
+        hint_layout = QVBoxLayout(hint_frame)
+        hint_layout.setContentsMargins(4, 2, 4, 4)
+        hint_label = QLabel(
+            "<b>Path matching examples:</b><br>"
+            "• <b>Exact executable:</b> <code>C:\\Games\\Cyberpunk 2077\\bin\\x64\\Cyberpunk2077.exe</code><br>"
+            "• <b>Folder for all games inside:</b> <code>D:\\Games</code> or <code>C:\\SteamLibrary\\steamapps\\common</code><br>"
+            "• <b>Priority:</b> More specific (deeper) folder paths always win over general parent directories."
+        )
+        hint_label.setWordWrap(True)
+        fading_hint = FadingWidget(fade_opacity=0.75, duration=300)
+        fading_hint.box_layout.addWidget(hint_label)
+        hint_layout.addWidget(fading_hint)
+        profiles_frame.content_layout.addWidget(hint_frame)
+
+        # profiles frames
+        add_frame_btn = QPushButton("Add profile")
+        add_frame_btn.setStyleSheet("padding: 5px 15px;")
+        add_frame_btn.clicked.connect(lambda: (add_profile_frame(highlight=True), 
+                                               self.save_profiles_data()))
+
+        center_widget = QWidget()
+        center_layout = QVBoxLayout(center_widget)
+        center_layout.setContentsMargins(0, 0, 0, 0)
+        # scroll_layout.setSpacing(0)
+        center_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+
+        center_layout.addWidget(add_frame_btn)
+
+        profiles_frame.content_layout.addWidget(center_widget)
+
+        # Restore ProfileFrame widgets from settings
+        profiles_data = self.settings.profiles_data
+        for path, raw_data in reversed(profiles_data.items()):
+            if isinstance(raw_data, dict) and "brightness_data" in raw_data:
+                enabled = raw_data.get("enabled", True)
+                brightness_data = raw_data.get("brightness_data", {})
+            else:
+                enabled = True
+                brightness_data = raw_data
+            add_profile_frame(path, brightness_data, enabled=enabled)
+
+        profiles_tab.layout_.addWidget(profiles_frame)
+
+        # MARK: Ignored Processes Frame
+        ignored_frame = SettingFrame(
+            self,
+            "Ignored Processes",
+            "Processes that won't deactivate the active profile when focused (e.g. tray apps, overlays, volume mixers)."
+        )
+
+        add_ignored_row = QWidget()
+        add_ignored_layout = QHBoxLayout(add_ignored_row)
+        add_ignored_layout.setContentsMargins(0, 0, 0, 0)
+
+        ignored_input = QLineEdit()
+        ignored_input.setPlaceholderText("e.g. EarTrumpet.exe, C:\\Path\\App.exe, or folder")
+        add_ignored_layout.addWidget(ignored_input, stretch=1)
+
+        def choose_ignored_exe():
+            file_path, _ = QFileDialog.getOpenFileName(
+                self, "Select executable to ignore", "", "EXE Files (*.exe);;All Files (*)"
+            )
+            if file_path:
+                ignored_input.setText(file_path)
+
+        ignored_select_btn = QPushButton("Select")
+        ignored_select_btn.setStyleSheet("padding: 4px 10px;")
+        ignored_select_btn.clicked.connect(choose_ignored_exe)
+        add_ignored_layout.addWidget(ignored_select_btn)
+
+        def on_add_ignored():
+            text = ignored_input.text()
+            if text:
+                self.add_ignored_process(text)
+                ignored_input.clear()
+
+        ignored_add_btn = QPushButton("Add")
+        ignored_add_btn.setStyleSheet("padding: 4px 10px;")
+        ignored_add_btn.clicked.connect(on_add_ignored)
+        add_ignored_layout.addWidget(ignored_add_btn)
+
+        ignored_frame.content_layout.addWidget(add_ignored_row)
+
+        ignored_list_container = QWidget()
+        self.ignored_list_layout = QVBoxLayout(ignored_list_container)
+        self.ignored_list_layout.setContentsMargins(0, 0, 0, 0)
+        ignored_frame.content_layout.addWidget(ignored_list_container)
+
+        self.populate_ignored_processes()
+
+        profiles_tab.layout_.addWidget(ignored_frame)
+
     # -----------------------------------------------------------------
     # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
     # -----------------------------------------------------------------
@@ -830,7 +1096,13 @@ class SettingsWindowModern(QMainWindow):
         self.display_names = display_names
         self.short_display_names = short_display_names
 
+        if hasattr(self, "ap_timer") and self.ap_timer:
+            self.ap_timer.stop()
+            self.ap_timer.deleteLater()
+            self.ap_timer = None
+
         self.time_adjustment_frames = [] # clear the list of frames
+        self.profiles_frames = [] # clear the list of frames
 
         current_idx = self.stack.currentIndex() if hasattr(self, "stack") and self.stack.count() > 0 else 0
         while self.stack.count():
