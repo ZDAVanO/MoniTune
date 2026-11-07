@@ -22,7 +22,7 @@ from pathlib import Path
 import ctypes
 from ctypes import c_int, byref, Structure
 from services.settings_manager import get_settings
-from settings_window import (
+from custom_widgets.settings_frames import (
     SettingToggleFrame, 
     BreakReminderSettingFrame, 
     TrayIconSelector,

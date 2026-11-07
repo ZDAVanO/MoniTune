@@ -26,3 +26,20 @@ from .custom_widgets import (
 
 from .button_grid_frame import ButtonGridFrame
 from .slider_frame import SliderFrame
+
+from .settings_frames import (
+    BaseSettingFrame,
+    SettingFrame,
+    BaseToggleButton,
+    SettingToggleButton,
+    SettingToggleFrame,
+    SettingButtonFrame,
+    BreakReminderSettingFrame,
+    TrayIconSelector,
+    BaseBrightnessSlidersFrame,
+    PopupPositionFrame,
+    PowerSavingLimitsFrame,
+    TimeAdjustmentFrame,
+    ProfileFrame,
+    IgnoredProcessRow,
+)
