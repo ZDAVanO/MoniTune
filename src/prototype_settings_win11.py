@@ -324,7 +324,12 @@ class SettingsWindowModern(QMainWindow):
         sorted_time_adjustment_data = dict(sorted(self.time_adjustment_data.items()))
 
         logger.info(f"Collected time adjustment data: {sorted_time_adjustment_data}")
-        self.settings.time_adjustment_data = sorted_time_adjustment_data
+        self.settings.set("time_adjustment_data", sorted_time_adjustment_data, force=True)
+
+        if hasattr(self.main_window, "update_time_adjustment"):
+            self.main_window.update_time_adjustment()
+        elif hasattr(self.main_window, "execute_recent_task") and getattr(self.settings, "enable_time_adjustment", False):
+            self.main_window.execute_recent_task()
 
 
     # MARK: save_profiles_data()

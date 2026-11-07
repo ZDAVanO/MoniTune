@@ -211,3 +211,39 @@ def test_animated_slider_mouse_move_does_not_spam_when_value_unchanged(qapp):
 
     # Should not re-emit valueChanged when value stayed 20
     assert emitted_values == []
+
+
+def test_time_adjustment_frame_drag_does_not_spam_hardware(qapp):
+    from unittest.mock import MagicMock
+    from custom_widgets.settings_frames import TimeAdjustmentFrame
+
+    mock_settings_window = MagicMock()
+    mock_settings_window.theme = "Dark"
+    mock_settings_window.color_theme = "Dark"
+
+    frame = TimeAdjustmentFrame(
+        settings_window=mock_settings_window,
+        monitors_order=["mon1"],
+        display_names={"mon1": "Main Display"},
+        time_str="14:00",
+        brightness_data={"mon1": 50},
+    )
+    slider = frame.sliders["mon1"]
+
+    # Start dragging: value changes should update UI label without committing
+    slider.setSliderDown(True)
+    slider.setValue(30)
+    assert not mock_settings_window.save_adjustment_data.called
+    assert frame.brightness_data["mon1"] == 50
+
+    slider.setValue(20)
+    assert not mock_settings_window.save_adjustment_data.called
+    assert frame.brightness_data["mon1"] == 50
+
+    # Release mouse: commit to settings data once
+    slider.setSliderDown(False)
+    slider.sliderReleased.emit()
+
+    assert mock_settings_window.save_adjustment_data.call_count == 1
+    assert frame.brightness_data["mon1"] == 20
+

@@ -612,24 +612,38 @@ class BaseBrightnessSlidersFrame(SettingFrame):
         sliders_container.addItem(QSpacerItem(6, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
         sliders_container.addLayout(sliders_layout)
 
+        self._debounce_timers = {}
+
         for serial in monitors_order:
-            label = QLabel(f"{display_names[serial]}")
+            display_name = display_names.get(serial, serial) if isinstance(display_names, dict) else str(serial)
+            label = QLabel(f"{display_name}")
             names_layout.addWidget(label)
 
             slider_layout = QHBoxLayout()
             slider = NoScrollSlider(Qt.Orientation.Horizontal)
             slider.setRange(0, 100)
-            slider.setValue(self.brightness_data.get(serial, 50))
+            initial_val = int(self.brightness_data.get(serial, 50))
+            slider.setValue(initial_val)
             self.sliders[serial] = slider
+
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(300)
+            timer.timeout.connect(lambda s=serial, sl=slider: self.commit_brightness(s, sl.value()))
+            self._debounce_timers[serial] = timer
 
             spacer = QSpacerItem(3, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
 
-            value_label = QLabel(f"{slider.value()}")
+            value_label = QLabel(f"{initial_val}")
             value_label.setFixedWidth(19)
             value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-            slider.valueChanged.connect(lambda value, label=value_label: label.setText(f"{value}"))
-            slider.valueChanged.connect(lambda value, s=serial: self.update_brightness(s, value))
+            slider.valueChanged.connect(
+                lambda val, s=serial, lbl=value_label, sl=slider: self.on_slider_value_changed(s, val, lbl, sl)
+            )
+            slider.sliderReleased.connect(
+                lambda s=serial, sl=slider: self.on_slider_released(s, sl)
+            )
 
             slider_layout.addWidget(slider)
             slider_layout.addItem(spacer)
@@ -638,9 +652,33 @@ class BaseBrightnessSlidersFrame(SettingFrame):
 
         self.content_layout.addLayout(sliders_container)
 
-    def update_brightness(self, monitor_id, value):
-        self.brightness_data[monitor_id] = value
+    def on_slider_value_changed(self, serial, value, label, slider):
+        label.setText(f"{value}")
+        if slider.isSliderDown():
+            # Actively dragging with mouse: update label only, don't spam hardware
+            timer = self._debounce_timers.get(serial)
+            if timer and timer.isActive():
+                timer.stop()
+        else:
+            # Changed without dragging (e.g. keyboard navigation): debounce commit
+            timer = self._debounce_timers.get(serial)
+            if timer:
+                timer.start(300)
+
+    def on_slider_released(self, serial, slider):
+        timer = self._debounce_timers.get(serial)
+        if timer and timer.isActive():
+            timer.stop()
+        self.commit_brightness(serial, slider.value())
+
+    def commit_brightness(self, monitor_id, value):
+        if self.brightness_data.get(monitor_id) == int(value):
+            return
+        self.brightness_data[monitor_id] = int(value)
         self.save_data()
+
+    def update_brightness(self, monitor_id, value):
+        self.commit_brightness(monitor_id, value)
 
 
 
@@ -789,7 +827,13 @@ class TimeAdjustmentFrame(BaseBrightnessSlidersFrame):
         else:
             self.time_edit.setTime(QTime.fromString("12:30", 'HH:mm'))
             # self.time_edit.setTime(self.time_edit.time().currentTime())
-        self.time_edit.timeChanged.connect(self.update_time)
+
+        self._time_debounce_timer = QTimer(self)
+        self._time_debounce_timer.setSingleShot(True)
+        self._time_debounce_timer.setInterval(300)
+        self._time_debounce_timer.timeout.connect(self.save_data)
+        self.time_edit.timeChanged.connect(lambda: self._time_debounce_timer.start(300))
+
         self.title_layout.addWidget(self.time_edit)
 
         self.delete_button = QPushButton("Remove time")
@@ -802,9 +846,16 @@ class TimeAdjustmentFrame(BaseBrightnessSlidersFrame):
         self.settings_window.save_adjustment_data()
 
     def update_time(self):
+        if hasattr(self, "_time_debounce_timer") and self._time_debounce_timer.isActive():
+            self._time_debounce_timer.stop()
         self.save_data()
 
     def delete_frame(self):
+        if hasattr(self, "_time_debounce_timer") and self._time_debounce_timer.isActive():
+            self._time_debounce_timer.stop()
+        for timer in self._debounce_timers.values():
+            if timer.isActive():
+                timer.stop()
         self.settings_window.time_adjustment_frames.remove(self)
         self.deleteLater()
         self.save_data()

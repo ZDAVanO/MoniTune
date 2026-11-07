@@ -445,6 +445,10 @@ class MainWindow(QMainWindow):
         if self.is_power_saving_effective():
             self.apply_power_saving_state(force=True)
 
+    def update_time_adjustment(self):
+        if self.settings.enable_time_adjustment:
+            self.execute_recent_task()
+
     # MARK: _on_lock_state_change()
     def _on_lock_state_change(self, state: str):
         logger.info(f"Screen state changed to: {state}")
