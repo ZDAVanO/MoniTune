@@ -28,8 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from system_tray_icon import SystemTrayIcon
-# from settings_window import SettingsWindow 
-from prototype_settings_win11 import SettingsWindowModern as SettingsWindow
+from settings_window import SettingsWindow
 
 from custom_widgets import (
     ButtonGridFrame,
