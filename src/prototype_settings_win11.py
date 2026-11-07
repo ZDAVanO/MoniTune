@@ -157,6 +157,10 @@ class ModernTab(QScrollArea):
         self.viewport().setAutoFillBackground(False)
         outer_widget.setAutoFillBackground(False)
 
+        # Debug: enable background painting for layout visualization (commented out for future use)
+        # outer_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        # self.container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
     def add_widget(self, widget: QWidget):
         self.layout_.addWidget(widget)
 
@@ -204,11 +208,16 @@ class SettingsWindowModern(QMainWindow):
 
         central_widget = QWidget()
         central_widget.setObjectName("CentralWidget")
+        # central_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # Debug: enable background painting
         self.setCentralWidget(central_widget)
 
         root_layout = QHBoxLayout(central_widget)
-        root_layout.setContentsMargins(10, 10, 10, 10)
-        root_layout.setSpacing(6)
+        # Original margins (10px on all sides):
+        # root_layout.setContentsMargins(10, 10, 10, 10)
+        # Flush to top, bottom, and right edges; 10px preserved on the left:
+        root_layout.setContentsMargins(10, 0, 0, 0)
+        # root_layout.setSpacing(6)
+        root_layout.setSpacing(0)
 
         # -------------------------------------------------------------
         # 1. Left Sidebar (Compact 165px, Unified Canvas)
@@ -216,16 +225,17 @@ class SettingsWindowModern(QMainWindow):
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
         sidebar.setFixedWidth(165)
+        # sidebar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # Debug: enable background painting
 
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(4, 6, 4, 6)
         sidebar_layout.setSpacing(4)
 
-        # Header Title
-        header_title = QLabel("MoniTune")
-        header_title.setObjectName("BrandTitle")
-        sidebar_layout.addWidget(header_title)
-        sidebar_layout.addSpacing(6)
+        # Header Title (commented out as it is already displayed in the title bar)
+        # header_title = QLabel("MoniTune")
+        # header_title.setObjectName("BrandTitle")
+        # sidebar_layout.addWidget(header_title)
+        # sidebar_layout.addSpacing(6)
 
         # Navigation List (Vertical Tabs)
         self.nav_list = QListWidget()
@@ -255,6 +265,7 @@ class SettingsWindowModern(QMainWindow):
         # -------------------------------------------------------------
         self.stack = QStackedWidget()
         self.stack.setObjectName("ContentStack")
+        # self.stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # Debug: enable background painting
         root_layout.addWidget(self.stack, 1)
 
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
@@ -1211,6 +1222,7 @@ class SettingsWindowModern(QMainWindow):
         card_bg = "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(255, 255, 255, 0.65)"
         card_border = "rgba(255, 255, 255, 0.08)" if is_dark else "rgba(0, 0, 0, 0.08)"
 
+        # Standard styles restored:
         self.setStyleSheet(f"""
         QFrame#SettingFrame {{
             background-color: {card_bg};
@@ -1223,6 +1235,69 @@ class SettingsWindowModern(QMainWindow):
             border-radius: 6px;
         }}
         """)
+
+        # --- Debug styles with distinct colors (commented out for future layout inspection) ---
+        # self.setStyleSheet(f"""
+        # /* 1. Main Window Background (CentralWidget) */
+        # #CentralWidget {{
+        #     background-color: #1e1e24; /* Dark charcoal/slate */
+        # }}
+        #
+        # /* 2. Left Sidebar */
+        # #Sidebar {{
+        #     background-color: #1b3246; /* Deep navy */
+        #     border-right: none;
+        # }}
+        #
+        # /* 3. Tab Switcher Navigation List (input/switch element) */
+        # #NavList {{
+        #     background-color: #0d47a1; /* Rich royal blue */
+        #     border: 1px solid #1976d2;
+        #     border-radius: 6px;
+        # }}
+        # #NavList::item {{
+        #     background-color: rgba(255, 255, 255, 0.12);
+        #     border-radius: 4px;
+        #     color: #ffffff;
+        #     margin: 2px;
+        #     padding: 4px;
+        # }}
+        # #NavList::item:selected {{
+        #     background-color: #00b4d8; /* Bright cyan */
+        #     color: #000000;
+        #     font-weight: bold;
+        # }}
+        #
+        # /* 4. Content Stack & Outer Tab Scroll Container */
+        # #ContentStack {{
+        #     background-color: #3b1d28; /* Deep maroon/wine */
+        # }}
+        # #TabScrollArea {{
+        #     background-color: transparent;
+        #     border: none;
+        # }}
+        # #TabOuterWidget {{
+        #     background-color: #2c1654; /* Deep purple (shows outer margins & side stretches) */
+        # }}
+        #
+        # /* 5. Inner Tab Content Container (centered 680px block) */
+        # #TabContainer {{
+        #     background-color: #1b4d3e; /* Forest green */
+        #     border: 2px dashed #52b788; /* Emerald dashed border showing container boundary */
+        # }}
+        #
+        # /* 6. Setting Cards inside the container */
+        # QFrame#SettingFrame {{
+        #     background-color: {card_bg};
+        #     border: 1px solid {card_border};
+        #     border-radius: 8px;
+        # }}
+        # #SettingCardPlaceholder {{
+        #     background-color: {card_bg};
+        #     border: 1px dashed {card_border};
+        #     border-radius: 6px;
+        # }}
+        # """)
 
         # Re-render all tab contents with the new theme
         self._rebuild_tabs()
