@@ -656,7 +656,7 @@ class PopupPositionFrame(BaseSettingFrame):
         self.combo.addItem("Top Right", "top_right")
         self.combo.addItem("Bottom Left", "bottom_left")
         self.combo.addItem("Top Left", "top_left")
-        self.combo.setMinimumWidth(180)
+        # self.combo.setMinimumWidth(180)
 
         current_pos = getattr(main_window.settings, "popup_position", "bottom_right")
         idx = self.combo.findData(current_pos)
