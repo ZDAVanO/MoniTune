@@ -199,7 +199,10 @@ class SettingsWindowModern(QMainWindow):
 
         self.setWindowTitle(f"{cfg.app_name} Settings")
         self.setWindowIcon(QIcon(cfg.icons["monitune"]["Light"]))
-        self.resize(900, 620)
+        # Original width:
+        # self.resize(900, 620)
+        # 20% smaller default width (900px -> 720px):
+        self.resize(720, 620)
         self.setMinimumSize(640, 400)
 
         # Enable translucency so Windows 11 Mica backdrop is continuous across the window
@@ -936,6 +939,7 @@ class SettingsWindowModern(QMainWindow):
 
         # active process frame
         ap_frame = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        ap_frame.setObjectName("SettingFrame")  # Match stylesheet for Mica translucent card background
         ap_frame_layout = QHBoxLayout(ap_frame)
 
         ap_frame_label = QLabel("Active app:")
@@ -968,6 +972,7 @@ class SettingsWindowModern(QMainWindow):
 
         # Debounce / Switch delay row
         delay_row = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        delay_row.setObjectName("SettingFrame")  # Match stylesheet for Mica translucent card background
         delay_layout = QHBoxLayout(delay_row)
         delay_label = QLabel("Switch delay:")
         delay_layout.addWidget(delay_label)
