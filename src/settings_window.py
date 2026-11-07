@@ -123,8 +123,13 @@ class SettingFrame(BaseSettingFrame):
                  ):
         super().__init__(title=title, descr=descr)
 
+        # Original:
+        # self.setSizePolicy(QSizePolicy.Policy.Preferred, 
+        #                    QSizePolicy.Policy.Fixed)
+        # Preferred vertical policy allows cards to adapt height to wrapped text
+        # without leaving residual layout space that expands adjacent gaps:
         self.setSizePolicy(QSizePolicy.Policy.Preferred, 
-                           QSizePolicy.Policy.Fixed)
+                           QSizePolicy.Policy.Preferred)
 
         self.layout_.setContentsMargins(0, 0, 0, 0)
         self.layout_.setSpacing(0)
@@ -597,7 +602,9 @@ class BaseBrightnessSlidersFrame(SettingFrame):
         self.brightness_data = brightness_data if brightness_data else {serial: 50 for serial in monitors_order}
         
         # init layouts
-        self.setMaximumWidth(600)
+        # Original:
+        # self.setMaximumWidth(600)
+        # Width limitation removed: ModernTab container restricts width on the container level
 
         self.layout_.setContentsMargins(0, 4, 0, 4)
         self.layout_.setSpacing(3)
