@@ -123,7 +123,10 @@ class ModernTab(QScrollArea):
         #    - maximumWidth(680) keeps it centered and readable on wide windows
         #    - Expanding size policy allows it to shrink smoothly on small windows
         self.container = QWidget()
-        self.container.setMaximumWidth(680)
+
+        # self.container.setMaximumWidth(680)
+        self.container.setMaximumWidth(600)
+        
         self.container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.container.setObjectName("TabContainer")
 
@@ -815,6 +818,7 @@ class SettingsWindowModern(QMainWindow):
         def add_time_adjustment_frame(time_str=None, brightness_data=None, highlight=False):
             # print("Adding time adjustment frame")
             frame = TimeAdjustmentFrame(self, monitors_order, display_names, time_str, brightness_data)
+            frame.setMaximumWidth(16777215)  # Allow frame to stretch to container width
             self.time_adjustment_frames.append(frame)
             scroll_layout.insertWidget(1, frame) # Add to the top of the scroll area
             # Highlight the newly added frame
@@ -830,9 +834,11 @@ class SettingsWindowModern(QMainWindow):
         scroll_layout = QVBoxLayout(scroll_content)
         scroll_layout.setContentsMargins(0, 0, 0, 0)
         # scroll_layout.setSpacing(0)
-        scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        # Original:
+        # scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        scroll_layout.addWidget(add_frame_btn)
+        scroll_layout.addWidget(add_frame_btn, 0, Qt.AlignmentFlag.AlignCenter)
 
         time_adjustment_frame.content_layout.addWidget(scroll_content)
         brightness_tab.layout_.addWidget(time_adjustment_frame)
@@ -923,6 +929,7 @@ class SettingsWindowModern(QMainWindow):
 
         def add_profile_frame(path=None, brightness_data=None, highlight=False, enabled=True):
             frame = ProfileFrame(self, monitors_order, display_names, path, brightness_data, enabled=enabled)
+            frame.setMaximumWidth(16777215)  # Allow frame to stretch to container width
             self.profiles_frames.append(frame)
             center_layout.insertWidget(1, frame) # Add to the top
             # Highlight the newly added frame
@@ -1016,9 +1023,11 @@ class SettingsWindowModern(QMainWindow):
         center_layout = QVBoxLayout(center_widget)
         center_layout.setContentsMargins(0, 0, 0, 0)
         # scroll_layout.setSpacing(0)
-        center_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        # Original:
+        # center_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        center_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        center_layout.addWidget(add_frame_btn)
+        center_layout.addWidget(add_frame_btn, 0, Qt.AlignmentFlag.AlignCenter)
 
         profiles_frame.content_layout.addWidget(center_widget)
 
