@@ -28,6 +28,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QIcon
 
+from custom_widgets.custom_comboboxes import NoScrollComboBox
 from custom_widgets.custom_sliders import NoScrollSlider
 from custom_widgets.custom_widgets import SeparatorLine, FadingWidget
 from services.settings_manager import get_settings
@@ -650,7 +651,7 @@ class PopupPositionFrame(BaseSettingFrame):
                          descr="Choose which screen corner the brightness popup appears in.")
         self.main_window = main_window
 
-        self.combo = QComboBox()
+        self.combo = NoScrollComboBox()
         self.combo.addItem("Bottom Right", "bottom_right")
         self.combo.addItem("Top Right", "top_right")
         self.combo.addItem("Bottom Left", "bottom_left")
