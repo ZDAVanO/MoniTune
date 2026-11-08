@@ -136,12 +136,16 @@ class ModernTab(QScrollArea):
         # Public layout compatible with legacy ScrollableTab.layout_
         self.layout_ = QVBoxLayout(self.container)
         self.layout_.setContentsMargins(0, 0, 0, 0)
-        self.layout_.setSpacing(10)
+        self.layout_.setSpacing(6)
         self.layout_.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # Header Title
         title_label = QLabel(title)
         title_label.setObjectName("PageTitle")
+        title_font = title_label.font()
+        title_font.setPointSize(16)
+        title_font.setBold(True)
+        title_label.setFont(title_font)
         self.layout_.addWidget(title_label)
 
         if subtitle:
@@ -150,7 +154,7 @@ class ModernTab(QScrollArea):
             sub_label.setWordWrap(True)
             self.layout_.addWidget(sub_label)
 
-        self.layout_.addSpacing(4)
+        self.layout_.addSpacing(8)
 
         # High stretch factor (100) ensures container takes full width up to 680px,
         # then side stretches take over equally to keep it strictly centered
@@ -187,13 +191,13 @@ class SettingsWindow(QMainWindow):
     """
 
     TABS = [
-        ("General", "Customize application startup, themes, and break reminders."),
-        ("Refresh Rate", "Configure display frequency toggles and exclusions."),
-        ("Brightness", "Background transitions, popups, and scheduled times."),
-        ("Power Saving", "Limit maximum display brightness to conserve energy."),
-        ("Profiles", "Application-specific brightness presets."),
-        ("DDC / CI", "Hardware monitor communication protocols and delays."),
-        ("About", "Application information, updates, and repository."),
+        "General",
+        "Refresh Rate",
+        "Brightness",
+        "Power Saving",
+        "Profiles",
+        "DDC / CI",
+        "About",
     ]
 
     def __init__(self, main_window=None, initial_theme: str = "Dark"):
@@ -256,7 +260,7 @@ class SettingsWindow(QMainWindow):
         self.nav_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         item_height = 36
-        for name, _ in self.TABS:
+        for name in self.TABS:
             item = QListWidgetItem(name)
             item.setSizeHint(QSize(0, item_height))
             self.nav_list.addItem(item)
@@ -434,8 +438,8 @@ class SettingsWindow(QMainWindow):
 
     def _build_tabs(self):
         """Instantiate ModernTab pages."""
-        for name, subtitle in self.TABS:
-            tab = ModernTab(title=name, subtitle=subtitle)
+        for name in self.TABS:
+            tab = ModernTab(title=name)
             if name == "General":
                 self._build_general_tab(tab)
             elif name == "Refresh Rate":
@@ -1249,12 +1253,17 @@ class SettingsWindow(QMainWindow):
         QFrame#SettingFrame {{
             background-color: {card_bg};
             border: 1px solid {card_border};
-            border-radius: 8px;
+            border-radius: 6px;
         }}
         #SettingCardPlaceholder {{
             background-color: {card_bg};
             border: 1px dashed {card_border};
             border-radius: 6px;
+        }}
+        QLabel#PageTitle {{
+            font-size: 20px;
+            font-weight: bold;
+            padding: 2px 0 4px 0;
         }}
         """)
 
