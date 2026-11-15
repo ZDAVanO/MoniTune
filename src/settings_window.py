@@ -848,10 +848,18 @@ class SettingsWindow(QMainWindow):
             if highlight:
                 frame.highlight_frame()
 
-        add_frame_btn = QPushButton("Add a time")
+        add_time_row = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        add_time_row.setObjectName("SettingFrame")
+        add_time_layout = QHBoxLayout(add_time_row)
+        add_time_label = QLabel("Add a time")
+        add_time_layout.addWidget(add_time_label)
+        add_time_layout.addStretch()
+
+        add_frame_btn = QPushButton("Add time")
         add_frame_btn.setStyleSheet("padding: 5px 15px;")
         add_frame_btn.clicked.connect(lambda: (add_time_adjustment_frame(highlight=True), 
                                                self.save_adjustment_data()))
+        add_time_layout.addWidget(add_frame_btn)
 
         scroll_content = QWidget()
         scroll_layout = QVBoxLayout(scroll_content)
@@ -861,7 +869,7 @@ class SettingsWindow(QMainWindow):
         # scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        scroll_layout.addWidget(add_frame_btn, 0, Qt.AlignmentFlag.AlignCenter)
+        scroll_layout.addWidget(add_time_row)
 
         time_adjustment_frame.content_layout.addWidget(scroll_content)
         brightness_tab.layout_.addWidget(time_adjustment_frame)
@@ -1037,10 +1045,18 @@ class SettingsWindow(QMainWindow):
         profiles_frame.content_layout.addWidget(hint_frame)
 
         # profiles frames
+        add_profile_row = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        add_profile_row.setObjectName("SettingFrame")
+        add_profile_layout = QHBoxLayout(add_profile_row)
+        add_profile_label = QLabel("Add a profile")
+        add_profile_layout.addWidget(add_profile_label)
+        add_profile_layout.addStretch()
+
         add_frame_btn = QPushButton("Add profile")
         add_frame_btn.setStyleSheet("padding: 5px 15px;")
         add_frame_btn.clicked.connect(lambda: (add_profile_frame(highlight=True), 
                                                self.save_profiles_data()))
+        add_profile_layout.addWidget(add_frame_btn)
 
         center_widget = QWidget()
         center_layout = QVBoxLayout(center_widget)
@@ -1050,7 +1066,7 @@ class SettingsWindow(QMainWindow):
         # center_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         center_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        center_layout.addWidget(add_frame_btn, 0, Qt.AlignmentFlag.AlignCenter)
+        center_layout.addWidget(add_profile_row)
 
         profiles_frame.content_layout.addWidget(center_widget)
 
