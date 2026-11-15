@@ -39,6 +39,7 @@ from custom_widgets.settings_frames import (
     IgnoredProcessRow,
 )
 from custom_widgets import FadingWidget, NoScrollSpinBox
+from custom_widgets.custom_buttons import AccentPushButton
 from utils.monitor_utils import get_monitors
 from utils.utils import check_github_update_available, is_laptop
 import config as cfg
@@ -856,8 +857,8 @@ class SettingsWindow(QMainWindow):
         add_time_layout.addWidget(add_time_label)
         add_time_layout.addStretch()
 
-        add_frame_btn = QPushButton("Add time")
-        add_frame_btn.setStyleSheet("padding: 5px 15px;")
+        add_frame_btn = AccentPushButton("Add time")
+        add_frame_btn.setMinimumHeight(28)
         add_frame_btn.clicked.connect(lambda: (add_time_adjustment_frame(highlight=True), 
                                                self.save_adjustment_data(apply=False)))
         add_time_layout.addWidget(add_frame_btn)
@@ -1053,8 +1054,8 @@ class SettingsWindow(QMainWindow):
         add_profile_layout.addWidget(add_profile_label)
         add_profile_layout.addStretch()
 
-        add_frame_btn = QPushButton("Add profile")
-        add_frame_btn.setStyleSheet("padding: 5px 15px;")
+        add_frame_btn = AccentPushButton("Add profile")
+        add_frame_btn.setMinimumHeight(28)
         add_frame_btn.clicked.connect(lambda: (add_profile_frame(highlight=True), 
                                                self.save_profiles_data()))
         add_profile_layout.addWidget(add_frame_btn)

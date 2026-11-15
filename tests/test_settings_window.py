@@ -57,3 +57,24 @@ def test_save_adjustment_data_apply_flag(qapp):
     window.save_adjustment_data(apply=True)
     assert mock_main.update_time_adjustment.called
 
+
+def test_accent_push_button(qapp):
+    from custom_widgets.custom_buttons import AccentPushButton
+    from PySide6.QtWidgets import QStyle, QStyleOptionButton
+
+    btn = AccentPushButton("Accent")
+    opt = QStyleOptionButton()
+    btn.initStyleOption(opt)
+
+    # State_On flag is set for native accent rendering
+    assert bool(opt.state & QStyle.StateFlag.State_On) is True
+    assert btn.isCheckable() is True
+    assert btn.isChecked() is True
+
+    # Click triggers clicked signal but does not uncheck
+    clicked = []
+    btn.clicked.connect(lambda: clicked.append(True))
+    btn.click()
+    assert clicked == [True]
+    assert btn.isChecked() is True
+
