@@ -331,7 +331,7 @@ class SettingsWindow(QMainWindow):
     def toggle_process_listener(self, checked=None): pass
 
     # MARK: save_adjustment_data()
-    def save_adjustment_data(self):
+    def save_adjustment_data(self, apply: bool = True):
 
         self.time_adjustment_data = {
             frame.get_data()["time"]: frame.get_data()["brightness_data"]
@@ -344,10 +344,11 @@ class SettingsWindow(QMainWindow):
         logger.info(f"Collected time adjustment data: {sorted_time_adjustment_data}")
         self.settings.set("time_adjustment_data", sorted_time_adjustment_data, force=True)
 
-        if hasattr(self.main_window, "update_time_adjustment"):
-            self.main_window.update_time_adjustment()
-        elif hasattr(self.main_window, "execute_recent_task") and getattr(self.settings, "enable_time_adjustment", False):
-            self.main_window.execute_recent_task()
+        if apply:
+            if hasattr(self.main_window, "update_time_adjustment"):
+                self.main_window.update_time_adjustment()
+            elif hasattr(self.main_window, "execute_recent_task") and getattr(self.settings, "enable_time_adjustment", False):
+                self.main_window.execute_recent_task()
 
 
     # MARK: save_profiles_data()
@@ -858,7 +859,7 @@ class SettingsWindow(QMainWindow):
         add_frame_btn = QPushButton("Add time")
         add_frame_btn.setStyleSheet("padding: 5px 15px;")
         add_frame_btn.clicked.connect(lambda: (add_time_adjustment_frame(highlight=True), 
-                                               self.save_adjustment_data()))
+                                               self.save_adjustment_data(apply=False)))
         add_time_layout.addWidget(add_frame_btn)
 
         scroll_content = QWidget()
