@@ -30,6 +30,7 @@ from PySide6.QtGui import QIcon
 
 from custom_widgets.custom_comboboxes import NoScrollComboBox
 from custom_widgets.custom_sliders import NoScrollSlider
+from custom_widgets.custom_spinboxes import NoScrollSpinBox, NoScrollTimeEdit
 from custom_widgets.custom_widgets import SeparatorLine, FadingWidget
 from services.settings_manager import get_settings
 from utils.monitor_utils import get_monitors
@@ -366,7 +367,7 @@ class BreakReminderSettingFrame(SettingFrame):
         r2_info_layout.addWidget(r2_title)
         r2_info_layout.addWidget(fading_descr2)
 
-        self.interval_spinbox = QSpinBox()
+        self.interval_spinbox = NoScrollSpinBox()
         self.interval_spinbox.setRange(1, 180)
         self.interval_spinbox.setSuffix(" min")
         self.interval_spinbox.setFixedWidth(115)
@@ -403,7 +404,7 @@ class BreakReminderSettingFrame(SettingFrame):
         r3_info_layout.addWidget(r3_title)
         r3_info_layout.addWidget(fading_descr3)
 
-        self.threshold_spinbox = QSpinBox()
+        self.threshold_spinbox = NoScrollSpinBox()
         self.threshold_spinbox.setRange(1, 60)
         self.threshold_spinbox.setSuffix(" min")
         self.threshold_spinbox.setFixedWidth(115)
@@ -820,7 +821,7 @@ class TimeAdjustmentFrame(BaseBrightnessSlidersFrame):
                          display_names, 
                          brightness_data)
 
-        self.time_edit = QTimeEdit()
+        self.time_edit = NoScrollTimeEdit()
         self.time_edit.setDisplayFormat("HH:mm")
         if time_str:
             self.time_edit.setTime(QTime.fromString(time_str, 'HH:mm'))

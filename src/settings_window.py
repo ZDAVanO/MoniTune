@@ -38,7 +38,7 @@ from custom_widgets.settings_frames import (
     ProfileFrame,
     IgnoredProcessRow,
 )
-from custom_widgets import FadingWidget
+from custom_widgets import FadingWidget, NoScrollSpinBox
 from utils.monitor_utils import get_monitors
 from utils.utils import check_github_update_available, is_laptop
 import config as cfg
@@ -1008,7 +1008,7 @@ class SettingsWindow(QMainWindow):
         delay_layout.addWidget(delay_label)
         delay_layout.addStretch()
 
-        delay_spinbox = QSpinBox()
+        delay_spinbox = NoScrollSpinBox()
         delay_spinbox.setRange(0, 2000)
         delay_spinbox.setSingleStep(50)
         delay_spinbox.setSuffix(" ms")
