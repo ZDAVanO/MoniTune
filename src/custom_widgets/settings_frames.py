@@ -486,18 +486,23 @@ class BreakReminderSettingFrame(SettingFrame):
             self.update_timer.stop()
 
     def update_progress(self):
+        enabled = getattr(self.main_window, "enable_break_reminders", None)
+        if enabled is None and hasattr(self.main_window, "settings"):
+            enabled = getattr(self.main_window.settings, "enable_break_reminders", None)
+        enabled = bool(enabled)
+
         interval_min = getattr(self.main_window, "break_notification_interval", cfg.break_notification_interval)
         total_sec = max(1, interval_min * 60)
-        active_sec = getattr(self.main_window, "time_active", 0)
-        current_sec = min(active_sec, total_sec)
-
         self.progress_bar.setRange(0, total_sec)
-        self.progress_bar.setValue(int(current_sec))
 
-        enabled = getattr(self.main_window, "enable_break_reminders", False)
         if not enabled:
+            self.progress_bar.setValue(0)
             self.progress_label.setText("Disabled")
             return
+
+        active_sec = getattr(self.main_window, "time_active", 0)
+        current_sec = min(active_sec, total_sec)
+        self.progress_bar.setValue(int(current_sec))
 
         remaining_sec = max(0, total_sec - current_sec)
         rem_min = int(remaining_sec // 60)
@@ -513,6 +518,9 @@ class BreakReminderSettingFrame(SettingFrame):
 
     def on_enable_toggled(self, enabled):
         self.sub_options_widget.setEnabled(enabled)
+        if not enabled:
+            setattr(self.main_window, "time_active", 0)
+            setattr(self.main_window, "saved_time", 0)
         self.update_progress()
 
     def on_interval_changed(self, value):

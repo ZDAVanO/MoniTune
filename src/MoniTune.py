@@ -505,18 +505,22 @@ class MainWindow(QMainWindow):
         
 
         # Calculate time_active, saved_time
-        if self.settings.enable_idle_detection:
-            if idle_time > (self.settings.break_idle_threshold * 60):
-                logger.info(f"idle {self.settings.break_idle_threshold}min, reset time_active")
-                self.time_active = 0
-                self.saved_time = 0
-            elif idle_time < (cfg.timer_interval * 1.0):
-                self.time_active += cfg.timer_interval + self.saved_time
-                self.saved_time = 0
+        if self.settings.enable_break_reminders:
+            if self.settings.enable_idle_detection:
+                if idle_time > (self.settings.break_idle_threshold * 60):
+                    logger.info(f"idle {self.settings.break_idle_threshold}min, reset time_active")
+                    self.time_active = 0
+                    self.saved_time = 0
+                elif idle_time < (cfg.timer_interval * 1.0):
+                    self.time_active += cfg.timer_interval + self.saved_time
+                    self.saved_time = 0
+                else:
+                    self.saved_time += cfg.timer_interval
             else:
-                self.saved_time += cfg.timer_interval
+                self.time_active += cfg.timer_interval
+                self.saved_time = 0
         else:
-            self.time_active += cfg.timer_interval
+            self.time_active = 0
             self.saved_time = 0
 
         log_messages.append(
