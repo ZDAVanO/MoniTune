@@ -40,7 +40,7 @@ from custom_widgets.settings_frames import (
 )
 from custom_widgets import FadingWidget
 from utils.monitor_utils import get_monitors
-from utils.utils import check_github_update_available
+from utils.utils import check_github_update_available, is_laptop
 import config as cfg
 
 from PySide6.QtWidgets import (
@@ -206,6 +206,9 @@ class SettingsWindow(QMainWindow):
         self.theme = getattr(main_window, "theme", initial_theme) if main_window else initial_theme
         self.color_theme = getattr(main_window, "color_theme", self.theme) if main_window else self.theme
         self.settings = getattr(main_window, "settings", None) or get_settings()
+        self.is_laptop = getattr(main_window, "is_laptop", None)
+        if self.is_laptop is None:
+            self.is_laptop = is_laptop()
 
         self.setWindowTitle(f"{cfg.app_name} Settings")
         self.setWindowIcon(QIcon(cfg.icons["monitune"]["Light"]))
@@ -309,6 +312,14 @@ class SettingsWindow(QMainWindow):
         if hasattr(self, "settings") and hasattr(self.settings, name):
             return getattr(self.settings, name)
         raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+
+    def get_monitor_icon_path(self, monitor) -> str:
+        """Returns the appropriate icon path (laptop or external monitor) based on monitor type."""
+        if isinstance(monitor, (str, int)) and hasattr(self, "monitors_dict"):
+            monitor = self.monitors_dict.get(monitor)
+        if monitor and getattr(monitor, "device_name", None) == "\\\\.\\DISPLAY1" and self.is_laptop:
+            return cfg.icons["laptop"][self.theme]
+        return cfg.icons["monitor"][self.theme]
 
     def update_autostart(self, checked=None): pass
     def update_central_widget(self, checked=None): pass
@@ -573,7 +584,7 @@ class SettingsWindow(QMainWindow):
             row_layout.setContentsMargins(0, 0, 0, 0)
 
             icon = QLabel()
-            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            icon.setPixmap(QIcon(self.get_monitor_icon_path(monitors_dict[serial])).pixmap(22, 22))
             row_layout.addWidget(icon)
 
             label = QLabel(f"{monitors_dict[serial].display_name}")
@@ -642,7 +653,7 @@ class SettingsWindow(QMainWindow):
             layout.setContentsMargins(8, 0, 8, 0)
 
             icon = QLabel()
-            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            icon.setPixmap(QIcon(self.get_monitor_icon_path(monitors_dict[serial])).pixmap(22, 22))
             icon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             layout.addWidget(icon)
 
@@ -732,7 +743,7 @@ class SettingsWindow(QMainWindow):
             # exclude_rr_monitor_frame.title_layout.setSpacing(6)
 
             icon = QLabel()
-            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            icon.setPixmap(QIcon(self.get_monitor_icon_path(monitor)).pixmap(22, 22))
             exclude_rr_monitor_frame.title_layout.addWidget(icon)
 
             rr_label = QLabel(display_names[serial])
