@@ -34,7 +34,11 @@ class SystemTrayIcon(QSystemTrayIcon):
         self.tray_menu = QMenu()
         show_action = self.tray_menu.addAction("Quick Access \tLeft-click")
         show_action.triggered.connect(self.show_main_window)
-        
+
+        self.power_saving_action = self.tray_menu.addAction("Power Saving")
+        self.power_saving_action.setCheckable(True)
+        self.power_saving_action.toggled.connect(parent.toggle_manual_power_saving)
+
         settings_action = self.tray_menu.addAction("Settings")
         settings_action.triggered.connect(parent.openSettingsWindow)  # Connect to openSettingsWindow method
         
@@ -52,9 +56,24 @@ class SystemTrayIcon(QSystemTrayIcon):
         # exit_action.triggered.connect(QGuiApplication.quit)
         exit_action.triggered.connect(parent.on_exit)  # Connect to close method of parent window
 
+        self.tray_menu.aboutToShow.connect(self.sync_power_saving_action)
+        self.sync_power_saving_action()
+
         self.setContextMenu(self.tray_menu)
         self.activated.connect(self.trayIconClicked)
         self.show()
+
+    def sync_power_saving_action(self):
+        """Synchronize the Power Saving menu action with the main window state."""
+        parent = self.parent()
+        if parent is None:
+            return
+        limits_enabled = getattr(self.settings, "enable_power_saving_limits", True)
+        active = getattr(parent, "is_power_saving_active", False)
+        self.power_saving_action.setVisible(bool(limits_enabled))
+        self.power_saving_action.blockSignals(True)
+        self.power_saving_action.setChecked(bool(active))
+        self.power_saving_action.blockSignals(False)
 
     # MARK: trayIconClicked()
     def trayIconClicked(self, reason):

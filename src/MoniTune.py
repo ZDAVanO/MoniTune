@@ -408,6 +408,9 @@ class MainWindow(QMainWindow):
             self.power_saving_btn.setIcon(self.get_icon_for_toggle_state("leaf", active))
             self.power_saving_btn.blockSignals(False)
 
+        if hasattr(self, "tray_icon") and hasattr(self.tray_icon, "sync_power_saving_action"):
+            self.tray_icon.sync_power_saving_action()
+
         self.apply_power_saving_state(force=True)
 
     def toggle_manual_power_saving(self, checked: bool):
