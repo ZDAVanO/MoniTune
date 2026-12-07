@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from system_tray_icon import SystemTrayIcon
-from settings_window import SettingsWindow 
+from settings_window import SettingsWindow
 
 from custom_widgets import (
     ButtonGridFrame,
@@ -408,6 +408,9 @@ class MainWindow(QMainWindow):
             self.power_saving_btn.setIcon(self.get_icon_for_toggle_state("leaf", active))
             self.power_saving_btn.blockSignals(False)
 
+        if hasattr(self, "tray_icon") and hasattr(self.tray_icon, "sync_power_saving_action"):
+            self.tray_icon.sync_power_saving_action()
+
         self.apply_power_saving_state(force=True)
 
     def toggle_manual_power_saving(self, checked: bool):
@@ -443,6 +446,10 @@ class MainWindow(QMainWindow):
     def update_power_saving_limits(self):
         if self.is_power_saving_effective():
             self.apply_power_saving_state(force=True)
+
+    def update_time_adjustment(self):
+        if self.settings.enable_time_adjustment:
+            self.execute_recent_task()
 
     # MARK: _on_lock_state_change()
     def _on_lock_state_change(self, state: str):
@@ -501,18 +508,22 @@ class MainWindow(QMainWindow):
         
 
         # Calculate time_active, saved_time
-        if self.settings.enable_idle_detection:
-            if idle_time > (self.settings.break_idle_threshold * 60):
-                logger.info(f"idle {self.settings.break_idle_threshold}min, reset time_active")
-                self.time_active = 0
-                self.saved_time = 0
-            elif idle_time < (cfg.timer_interval * 1.0):
-                self.time_active += cfg.timer_interval + self.saved_time
-                self.saved_time = 0
+        if self.settings.enable_break_reminders:
+            if self.settings.enable_idle_detection:
+                if idle_time > (self.settings.break_idle_threshold * 60):
+                    logger.info(f"idle {self.settings.break_idle_threshold}min, reset time_active")
+                    self.time_active = 0
+                    self.saved_time = 0
+                elif idle_time < (cfg.timer_interval * 1.0):
+                    self.time_active += cfg.timer_interval + self.saved_time
+                    self.saved_time = 0
+                else:
+                    self.saved_time += cfg.timer_interval
             else:
-                self.saved_time += cfg.timer_interval
+                self.time_active += cfg.timer_interval
+                self.saved_time = 0
         else:
-            self.time_active += cfg.timer_interval
+            self.time_active = 0
             self.saved_time = 0
 
         log_messages.append(
@@ -845,7 +856,8 @@ class MainWindow(QMainWindow):
         if self.settings_window:
             self.settings_window.theme = theme
             self.settings_window.color_theme = self.color_theme
-            self.settings_window.update_tab_widget(force=True)
+            if hasattr(self.settings_window, "update_tab_widget"):
+                self.settings_window.update_tab_widget(force=True)
 
 
 
@@ -1388,7 +1400,6 @@ class MainWindow(QMainWindow):
                 if self.is_power_saving_effective():
                     limit = (self.settings.power_saving_limits or {}).get(monitor_serial, 100)
                     brightness = self.coordinator.clamp_value(monitor_serial, brightness, limit=limit)
-                    self.settings.brightness_values[monitor_serial] = brightness
 
                 if (monitor_serial in self.active_monitors_dict) and ( # check if monitor is connected
                     previous_brightness_values.get(monitor_serial) != brightness # check if brightness changed
@@ -1439,7 +1450,6 @@ class MainWindow(QMainWindow):
                 if self.is_power_saving_effective():
                     limit = (self.settings.power_saving_limits or {}).get(monitor_serial, 100)
                     brightness = self.coordinator.clamp_value(monitor_serial, brightness, limit=limit)
-                    self.settings.brightness_values[monitor_serial] = brightness
                 try:
                     monitor: Monitor = self.active_monitors_dict[monitor_serial]
                     if not monitor.set_brightness(brightness, retries=7):

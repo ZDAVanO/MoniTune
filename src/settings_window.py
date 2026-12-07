@@ -1,1035 +1,338 @@
-from PySide6.QtWidgets import (
-    QWidget, 
-    QVBoxLayout, 
-    QTabWidget, 
-    QLabel, 
-    QPushButton, 
-    QHBoxLayout, 
-    QComboBox, 
-    QFrame, 
-    QCheckBox, 
-    QScrollArea, 
-    QLineEdit, 
-    QListWidget, 
-    QListWidgetItem, 
-    QTimeEdit, 
-    QSizePolicy,
-    QSpacerItem,
-    QMessageBox,
-    QFileDialog,
-    QApplication,
-    QSpinBox,
-    QProgressBar,
+"""
+Key design properties:
+1. Centered Content on Wide Windows:
+   - Content container is strictly centered with equal stretch margins on both sides.
+   - Max-width capped at 680px so it never over-stretches.
+
+2. Smooth Shrinking on Small Windows (No Clipping):
+   - When resized down to minimum size, container shrinks smoothly with the window.
+   - No clipping on the right edge (word-wrap enabled).
+   - Sidebar width is compact (165px), keeping tabs and content well-balanced.
+
+3. Unified Canvas (like native Windows 11 Settings):
+   - Sidebar has NO distinct background color and NO separator line.
+   - The entire window shares the exact same continuous Mica surface.
+   - Neutral styling for both Dark & Light themes.
+"""
+
+import sys
+import time
+import logging
+from pathlib import Path
+import ctypes
+from ctypes import c_int, byref, Structure
+from services.settings_manager import get_settings
+from custom_widgets.settings_frames import (
+    BaseSettingFrame,
+    SettingFrame,
+    BaseToggleButton,
+    SettingToggleButton,
+    SettingToggleFrame,
+    SettingButtonFrame,
+    BreakReminderSettingFrame,
+    TrayIconSelector,
+    BaseBrightnessSlidersFrame,
+    PopupPositionFrame,
+    PowerSavingLimitsFrame,
+    TimeAdjustmentFrame,
+    ProfileFrame,
+    IgnoredProcessRow,
 )
-from PySide6.QtCore import (
-    Qt, 
-    QTimer, 
-    QTime,
-    QSize,
+from custom_widgets import FadingWidget, NoScrollSpinBox
+from custom_widgets.custom_buttons import AccentPushButton
+from utils.monitor_utils import get_monitors
+from utils.utils import check_github_update_available, is_laptop
+import config as cfg
+
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
+    QLabel, QPushButton, QScrollArea, QFrame, QStackedWidget, QListWidget,
+    QListWidgetItem, QSizePolicy, QCheckBox, QLineEdit, QMessageBox,
+    QFileDialog, QSpinBox
 )
 from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, QSize, QTimer
 
-from custom_widgets import (
-    NoScrollSlider,
-    SeparatorLine,
-    FadingWidget,
-)
-
-from services.settings_manager import get_settings
-from utils.monitor_utils import (
-    get_monitors, 
-)
-from utils.utils import (
-    check_github_update_available,
-)
-import config as cfg
-import resources_rc
-from config import tray_icons
-
-from pathlib import Path
-
-import time
-
-import logging
 logger = logging.getLogger(__name__)
 
 
-
-# MARK: BaseSettingFrame
-class BaseSettingFrame(QFrame):
-    def __init__(self, 
-                 title: str, 
-                 descr: str = None):
-        super().__init__(frameShape=QFrame.Shape.StyledPanel)
-
-        self.setObjectName("SettingFrame")
-
-        self.layout_ = QVBoxLayout(self)
-        # self.layout_.setContentsMargins(0, 0, 0, 0)
-        # self.layout_.setSpacing(0)
-
-        # Title bar
-        self.title_layout = QHBoxLayout()
-        # self.title_layout.setContentsMargins(9, 0, 9, 0)
-        self.title_layout.setSpacing(6)
-
-        # Description block
-        if title:
-            descr_widget = QWidget()
-            descr_widget.setSizePolicy(QSizePolicy.Policy.Expanding, 
-                                       QSizePolicy.Policy.Preferred)
-            # descr_widget.setStyleSheet("background-color: red;")
-
-            self.descr_layout = QVBoxLayout(descr_widget)
-            self.descr_layout.setContentsMargins(2, 0, 0, 0)
-            self.descr_layout.setSpacing(0)
-
-            self.title_label = QLabel(title)
-            self.title_label.setWordWrap(True)
-            # self.title_label.setStyleSheet("background-color: blue;")
-            self.descr_layout.addWidget(self.title_label)
-
-            if descr:
-                fading_widget = FadingWidget(fade_opacity=0.75, duration=300)
-
-                self.descr_label = QLabel(descr)
-                # self.descr_label.setStyleSheet("background-color: green;")
-                self.descr_label.setWordWrap(True)
-                fading_widget.box_layout.addWidget(self.descr_label)
-
-                self.descr_layout.addWidget(fading_widget)
-
-            self.title_layout.addWidget(descr_widget)
-
-        self.layout_.addLayout(self.title_layout)
-
-    # MARK: highlight_frame()
-    def highlight_frame(self):
-        self.setStyleSheet("""
-            QFrame#SettingFrame {
-                border: 2px solid #4cd964;
-                border-radius: 6px;
-            }
-            """)
-        # QTimer.singleShot(5000, lambda: self.setStyleSheet(""))
+# MARK: Windows 11 DWM Mica Helper
+class MARGINS(Structure):
+    _fields_ = [
+        ('cxLeftWidth', c_int),
+        ('cxRightWidth', c_int),
+        ('cyTopHeight', c_int),
+        ('cyBottomHeight', c_int),
+    ]
 
 
-# MARK: SettingFrame
-class SettingFrame(BaseSettingFrame):
-    def __init__(self, 
-                 settings_window, 
-                 title : str = None,
-                 descr : str = None,
-                 ):
-        super().__init__(title=title, descr=descr)
+def apply_windows_mica(window: QMainWindow, is_dark: bool) -> bool:
+    """
+    Applies native Windows 11 Mica backdrop and dark/light titlebar via dwmapi.dll.
+    Returns True on success, False if unsupported.
+    """
+    try:
+        hwnd = int(window.winId())
+        dwmapi = ctypes.windll.dwmapi
 
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, 
-                           QSizePolicy.Policy.Fixed)
+        # 1. Extend DWM frame into client area
+        margins = MARGINS(-1, -1, -1, -1)
+        dwmapi.DwmExtendFrameIntoClientArea(hwnd, byref(margins))
 
-        self.layout_.setContentsMargins(0, 0, 0, 0)
-        self.layout_.setSpacing(0)
-        self.title_layout.setContentsMargins(9, 9, 9, 6)
-
-        self.layout_.addWidget(SeparatorLine(color=cfg.colors["s_sep"][settings_window.color_theme]))
-
-        # Content area
-        self.content_layout = QVBoxLayout()
-        self.content_layout.setContentsMargins(9, 7, 9, 9)
-        self.content_layout.setSpacing(6)
-        self.layout_.addLayout(self.content_layout)
-
-
-
-
-# MARK: BaseToggleButton
-class BaseToggleButton(QPushButton):
-    def __init__(self, 
-                 tool_tip=None, 
-                 initial_state=False, 
-                 callback=None):
-        super().__init__()
-
-        self.callback = callback
-
-        # self.setMinimumSize(77, 28)
-        self.setCheckable(True)
-        self.setChecked(initial_state)
-        self.setText("Enabled" if initial_state else "Disabled")
-
-        if tool_tip:
-            self.setToolTip(tool_tip)
-
-        self.toggled.connect(self.on_toggle)
-
-    # MARK: on_toggle()
-    def on_toggle(self, checked):
-        logger.info(f"toggle button - {checked}")
-        self.setText("Enabled" if checked else "Disabled")
-
-        if callable(self.callback):
-            self.callback(checked)
-
-
-# MARK: SettingToggleButton
-class SettingToggleButton(BaseToggleButton):
-    def __init__(self, 
-                 main_window, 
-                 tool_tip,
-                 setting_name, 
-                 reg_setting_name, 
-                 callback=None, 
-                 after_restart=False):
-        
-        
-
-        # Отримуємо поточний стан з main_window перед ініціалізацією базового класу
-        checked = getattr(main_window, setting_name)
-        
-        super().__init__(
-            tool_tip=tool_tip,
-            initial_state=checked,
-            callback=callback
+        # 2. Set System Backdrop Type: 2 = Mica
+        DWMWA_SYSTEMBACKDROP_TYPE = 38
+        backdrop = c_int(2)
+        dwmapi.DwmSetWindowAttribute(
+            hwnd, DWMWA_SYSTEMBACKDROP_TYPE, byref(backdrop), ctypes.sizeof(backdrop)
         )
 
-        self.setMinimumSize(77, 28)
-
-        self.main_window = main_window
-        self.setting_name = setting_name
-        self.reg_setting_name = reg_setting_name
-        self.after_restart = after_restart
-
-    # Перевизначаємо on_toggle
-    def on_toggle(self, checked):
-        logger.info(f"toggle {self.setting_name} - {checked}")
-        self.setText("Enabled" if checked else "Disabled")
-
-        if not self.after_restart:
-            setattr(self.main_window, self.setting_name, checked)
-
-        get_settings().set(self.setting_name, checked)
-
-        if callable(self.callback):
-            self.callback(checked)
-
-
-
-# # MARK: SettingToggleButton
-# class SettingToggleButton(QPushButton):
-#     def __init__(self, 
-#                  main_window, 
-#                  tool_tip,
-#                  setting_name, 
-#                  reg_setting_name, 
-#                  callback=None, 
-#                  after_restart=False):
-#         super().__init__()
-
-#         self.main_window = main_window
-#         self.setting_name = setting_name
-#         self.reg_setting_name = reg_setting_name
-#         self.callback = callback
-#         self.after_restart = after_restart
-
-#         self.setMinimumSize(77, 28)
-#         self.setCheckable(True)
-
-#         checked = getattr(self.main_window, self.setting_name)
-#         self.setChecked(checked)
-#         self.setText("Enabled" if checked else "Disabled")
-        
-#         if tool_tip:
-#             self.setToolTip(tool_tip)
-
-#         self.toggled.connect(self.on_toggle)
-        
-#     # MARK: on_toggle()
-#     def on_toggle(self, checked):
-#         logger.info(f"toggle {self.setting_name} - {checked}")
-#         self.setText("Enabled" if checked else "Disabled")
-
-#         # print(self.sizeHint().width())
-#         # print(self.height())
-
-#         if not self.after_restart:
-#             setattr(self.main_window, self.setting_name, checked)
-#         reg_write_bool(cfg.REGISTRY_PATH, self.reg_setting_name, checked)
-#         if callable(self.callback):
-#             self.callback(checked)
-
-
-
-# MARK: SettingToggleFrame
-class SettingToggleFrame(BaseSettingFrame):
-    def __init__(self, 
-                 main_window,
-                 title: str, 
-                 descr: str, 
-                 setting_name, 
-                 reg_setting_name, 
-                 callback = None,
-                 after_restart=False,
-                 ):
-        super().__init__(title=title, descr=descr)
-        
-        self.btn = SettingToggleButton(main_window=main_window,
-                                       tool_tip=None,
-                                       setting_name=setting_name,
-                                       reg_setting_name=reg_setting_name,
-                                       callback=callback,
-                                       after_restart=after_restart)
-        self.title_layout.addWidget(self.btn, alignment=Qt.AlignmentFlag.AlignRight)
-
-
-# MARK: SettingButtonFrame
-class SettingButtonFrame(BaseSettingFrame):
-    def __init__(self, 
-                 title: str, 
-                 descr: str = None, 
-                 button_text: str = None, 
-                 callback = None):
-        super().__init__(title=title, descr=descr)
-        
-        if not button_text:
-            button_text = title
-
-        self.btn = QPushButton(button_text)
-        self.btn.setStyleSheet("padding: 7px 18px;") # padding: 5px 15px;
-        self.btn.setSizePolicy(QSizePolicy.Policy.Fixed, 
-                               QSizePolicy.Policy.Fixed)
-        if callback:
-            self.btn.clicked.connect(callback)
-        self.title_layout.addWidget(self.btn, alignment=Qt.AlignmentFlag.AlignRight)
-
-
-# MARK: BreakReminderSettingFrame
-class BreakReminderSettingFrame(SettingFrame):
-    def __init__(self, main_window):
-        super().__init__(settings_window=main_window, 
-                         title="Eye Break Reminder", 
-                         descr="Get reminders to rest your eyes.")
-        self.main_window = main_window
-
-        self.enable_toggle = SettingToggleButton(
-            main_window=main_window,
-            tool_tip=None,
-            setting_name="enable_break_reminders",
-            reg_setting_name="EnableBreakReminders",
-            callback=self.on_enable_toggled
+        # 3. Synchronize native Titlebar & Backdrop tone (Dark vs Light)
+        DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        dark_flag = c_int(1 if is_dark else 0)
+        dwmapi.DwmSetWindowAttribute(
+            hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, byref(dark_flag), ctypes.sizeof(dark_flag)
         )
-        self.title_layout.addWidget(self.enable_toggle, alignment=Qt.AlignmentFlag.AlignRight)
-
-        self.sub_options_widget = QWidget()
-        sub_layout = QVBoxLayout(self.sub_options_widget)
-        sub_layout.setContentsMargins(0, 4, 0, 0)
-        sub_layout.setSpacing(8)
-
-        # 1) Idle Detection Sub-Row
-        row1 = QWidget()
-        r1_layout = QHBoxLayout(row1)
-        r1_layout.setContentsMargins(0, 0, 0, 0)
-        r1_layout.setSpacing(6)
-
-        r1_info = QWidget()
-        r1_info.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        r1_info_layout = QVBoxLayout(r1_info)
-        r1_info_layout.setContentsMargins(0, 0, 0, 0)
-        r1_info_layout.setSpacing(0)
-        r1_title = QLabel("Idle Detection")
-        r1_descr = QLabel("Pause and reset timer when idle. If disabled, reminders trigger at fixed intervals.")
-        r1_descr.setWordWrap(True)
-        fading_descr1 = FadingWidget(fade_opacity=0.75, duration=300)
-        fading_descr1.box_layout.addWidget(r1_descr)
-        r1_info_layout.addWidget(r1_title)
-        r1_info_layout.addWidget(fading_descr1)
-
-        self.idle_toggle = SettingToggleButton(
-            main_window=main_window,
-            tool_tip=None,
-            setting_name="enable_idle_detection",
-            reg_setting_name="EnableIdleDetection"
-        )
-        r1_layout.addWidget(r1_info)
-        r1_layout.addWidget(self.idle_toggle, alignment=Qt.AlignmentFlag.AlignRight)
-        r1_layout.setStretch(0, 1)
-        r1_layout.setStretch(1, 0)
-        sub_layout.addWidget(row1)
-
-        sub_layout.addWidget(SeparatorLine(color=cfg.colors["s_sep"][main_window.color_theme]))
-
-        # 2) Reminder Interval Sub-Row
-        row2 = QWidget()
-        r2_layout = QHBoxLayout(row2)
-        r2_layout.setContentsMargins(0, 0, 0, 0)
-        r2_layout.setSpacing(6)
-
-        r2_info = QWidget()
-        r2_info.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        r2_info_layout = QVBoxLayout(r2_info)
-        r2_info_layout.setContentsMargins(0, 0, 0, 0)
-        r2_info_layout.setSpacing(0)
-        r2_title = QLabel("Reminder Interval")
-        r2_descr = QLabel("Time interval between break reminders.")
-        r2_descr.setWordWrap(True)
-        fading_descr2 = FadingWidget(fade_opacity=0.75, duration=300)
-        fading_descr2.box_layout.addWidget(r2_descr)
-        r2_info_layout.addWidget(r2_title)
-        r2_info_layout.addWidget(fading_descr2)
-
-        self.interval_spinbox = QSpinBox()
-        self.interval_spinbox.setRange(1, 180)
-        self.interval_spinbox.setSuffix(" min")
-        self.interval_spinbox.setFixedWidth(115)
-        settings = get_settings()
-        current_interval = settings.break_notification_interval
-        self.interval_spinbox.setValue(current_interval)
-        setattr(main_window, "break_notification_interval", current_interval)
-        self.interval_spinbox.valueChanged.connect(self.on_interval_changed)
-
-        r2_layout.addWidget(r2_info)
-        r2_layout.addWidget(self.interval_spinbox, alignment=Qt.AlignmentFlag.AlignRight)
-        r2_layout.setStretch(0, 1)
-        r2_layout.setStretch(1, 0)
-        sub_layout.addWidget(row2)
-
-        sub_layout.addWidget(SeparatorLine(color=cfg.colors["s_sep"][main_window.color_theme]))
-
-        # 3) Idle Reset Threshold Sub-Row
-        row3 = QWidget()
-        r3_layout = QHBoxLayout(row3)
-        r3_layout.setContentsMargins(0, 0, 0, 0)
-        r3_layout.setSpacing(6)
-
-        r3_info = QWidget()
-        r3_info.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        r3_info_layout = QVBoxLayout(r3_info)
-        r3_info_layout.setContentsMargins(0, 0, 0, 0)
-        r3_info_layout.setSpacing(0)
-        r3_title = QLabel("Idle Reset Threshold")
-        r3_descr = QLabel("Idle time required to reset the break timer.")
-        r3_descr.setWordWrap(True)
-        fading_descr3 = FadingWidget(fade_opacity=0.75, duration=300)
-        fading_descr3.box_layout.addWidget(r3_descr)
-        r3_info_layout.addWidget(r3_title)
-        r3_info_layout.addWidget(fading_descr3)
-
-        self.threshold_spinbox = QSpinBox()
-        self.threshold_spinbox.setRange(1, 60)
-        self.threshold_spinbox.setSuffix(" min")
-        self.threshold_spinbox.setFixedWidth(115)
-        current_threshold = settings.break_idle_threshold
-        self.threshold_spinbox.setValue(current_threshold)
-        setattr(main_window, "break_idle_threshold", current_threshold)
-        self.threshold_spinbox.valueChanged.connect(self.on_threshold_changed)
-
-        r3_layout.addWidget(r3_info)
-        r3_layout.addWidget(self.threshold_spinbox, alignment=Qt.AlignmentFlag.AlignRight)
-        r3_layout.setStretch(0, 1)
-        r3_layout.setStretch(1, 0)
-        sub_layout.addWidget(row3)
-
-        sub_layout.addWidget(SeparatorLine(color=cfg.colors["s_sep"][main_window.color_theme]))
-
-        # 4) Next Reminder Progress Sub-Row
-        row4 = QWidget()
-        r4_layout = QVBoxLayout(row4)
-        r4_layout.setContentsMargins(0, 0, 0, 0)
-        r4_layout.setSpacing(6)
-
-        r4_header = QWidget()
-        r4_header_layout = QHBoxLayout(r4_header)
-        r4_header_layout.setContentsMargins(0, 0, 0, 0)
-        r4_header_layout.setSpacing(6)
-
-        r4_title = QLabel("Next Reminder")
-        self.progress_label = QLabel()
-        fading_progress_label = FadingWidget(fade_opacity=0.75, duration=300)
-        fading_progress_label.box_layout.addWidget(self.progress_label)
-
-        r4_header_layout.addWidget(r4_title)
-        r4_header_layout.addWidget(fading_progress_label, alignment=Qt.AlignmentFlag.AlignRight)
-
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setFixedHeight(6)
-
-        is_dark = "Dark" in main_window.color_theme
-        bg_color = "#3c3c3c" if is_dark else "#e5e5e5"
-        self.progress_bar.setStyleSheet(f"""
-            QProgressBar {{
-                background-color: {bg_color};
-                border: none;
-                border-radius: 3px;
-            }}
-            QProgressBar::chunk {{
-                background-color: palette(highlight);
-                border-radius: 3px;
-            }}
-        """)
-
-        r4_layout.addWidget(r4_header)
-        r4_layout.addWidget(self.progress_bar)
-        sub_layout.addWidget(row4)
-
-        self.content_layout.addWidget(self.sub_options_widget)
-
-        initial_enabled = settings.enable_break_reminders
-        self.sub_options_widget.setEnabled(initial_enabled)
-
-        # Timer for updating progress (active only when widget is visible)
-        self.update_timer = QTimer(self)
-        self.update_timer.setInterval(1000)
-        self.update_timer.timeout.connect(self.update_progress)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        logger.info("BreakReminderSettingFrame shown, starting update_timer")
-        self.update_progress()
-        if not self.update_timer.isActive():
-            self.update_timer.start()
-
-    def hideEvent(self, event):
-        super().hideEvent(event)
-        logger.info("BreakReminderSettingFrame hidden, stopping update_timer")
-        if self.update_timer.isActive():
-            self.update_timer.stop()
-
-    def update_progress(self):
-        interval_min = getattr(self.main_window, "break_notification_interval", cfg.break_notification_interval)
-        total_sec = max(1, interval_min * 60)
-        active_sec = getattr(self.main_window, "time_active", 0)
-        current_sec = min(active_sec, total_sec)
-
-        self.progress_bar.setRange(0, total_sec)
-        self.progress_bar.setValue(int(current_sec))
-
-        enabled = getattr(self.main_window, "enable_break_reminders", False)
-        if not enabled:
-            self.progress_label.setText("Disabled")
-            return
-
-        remaining_sec = max(0, total_sec - current_sec)
-        rem_min = int(remaining_sec // 60)
-        rem_sec = int(remaining_sec % 60)
-
-        if rem_min > 0:
-            if rem_sec > 0:
-                self.progress_label.setText(f"{rem_min}m {rem_sec:02d}s remaining")
-            else:
-                self.progress_label.setText(f"{rem_min} min remaining")
-        else:
-            self.progress_label.setText(f"{rem_sec}s remaining")
-
-    def on_enable_toggled(self, enabled):
-        self.sub_options_widget.setEnabled(enabled)
-        self.update_progress()
-
-    def on_interval_changed(self, value):
-        get_settings().break_notification_interval = value
-        setattr(self.main_window, "break_notification_interval", value)
-        logger.info(f"Updated BreakNotificationInterval: {value}")
-        self.update_progress()
-
-    def on_threshold_changed(self, value):
-        get_settings().break_idle_threshold = value
-        setattr(self.main_window, "break_idle_threshold", value)
-        logger.info(f"Updated BreakIdleThreshold: {value}")
-
-
-
-
-
-# MARK: TrayIconSelector
-class TrayIconSelector(BaseSettingFrame):
-    def __init__(self, main_window):
-        super().__init__(title="Tray icon", descr=None)
-        self.main_window = main_window
-
-        self.icon_buttons = []
-        self.tray_icons = tray_icons
-
-        for icon_name, icon_variants in self.tray_icons.items():
-            button = QPushButton()
-            button.setStyleSheet("""
-                                 padding: 10px 10px;
-                                 """)
-            button.setIcon(QIcon(icon_variants[self.main_window.theme]))
-            button.setCheckable(True)
-            button.clicked.connect(lambda checked, 
-                                   btn=button, 
-                                   name=icon_name: 
-                                   self.on_icon_button_clicked(btn, name))
-            self.title_layout.addWidget(button)
-            self.icon_buttons.append(button)
-
-    # MARK: on_icon_button_clicked()
-    def on_icon_button_clicked(self, button, icon_name):
-        for btn in self.icon_buttons:
-            btn.setChecked(False)
-        button.setChecked(True)
-        logger.info(f"Selected icon: {icon_name}")
-
-        self.main_window.tray_icon.changeIconName(icon_name)
-        get_settings().tray_icon_name = icon_name
-
-    # MARK: select_icon()
-    def select_icon(self, icon_name):
-        if (icon_name in self.tray_icons):
-            for button in self.icon_buttons:
-                button.setChecked(False)
-            selected_button = next(btn for btn, name in zip(self.icon_buttons, self.tray_icons.keys()) if name == icon_name)
-            selected_button.setChecked(True)
-            logger.info(f"select_icon: {icon_name}")
-
-
-
-# MARK: BaseBrightnessSlidersFrame
-class BaseBrightnessSlidersFrame(SettingFrame):
-    def __init__(self, 
-                 settings_window, 
-                 monitors_order, 
-                 display_names, 
-                 brightness_data=None
-                 ):
-        super().__init__(settings_window)
-        self.settings_window = settings_window
-
-        self.sliders = {}
-        self.brightness_data = brightness_data if brightness_data else {serial: 50 for serial in monitors_order}
-        
-        # init layouts
-        self.setMaximumWidth(600)
-
-        self.layout_.setContentsMargins(0, 4, 0, 4)
-        self.layout_.setSpacing(3)
-
-        self.title_layout.setContentsMargins(5, 0, 5, 0)
-        self.title_layout.setSpacing(3)
-
-        self.content_layout.setContentsMargins(0, 0, 0, 0)
-        self.content_layout.setSpacing(0)
-
-        # init sliders
-        sliders_container = QHBoxLayout()
-        sliders_container.setContentsMargins(9, 0, 9, 0)
-        sliders_container.setSpacing(0)
-
-        names_layout = QVBoxLayout()
-        sliders_layout = QVBoxLayout()
-        sliders_container.addLayout(names_layout)
-        sliders_container.addItem(QSpacerItem(6, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
-        sliders_container.addLayout(sliders_layout)
-
-        for serial in monitors_order:
-            label = QLabel(f"{display_names[serial]}")
-            names_layout.addWidget(label)
-
-            slider_layout = QHBoxLayout()
-            slider = NoScrollSlider(Qt.Orientation.Horizontal)
-            slider.setRange(0, 100)
-            slider.setValue(self.brightness_data.get(serial, 50))
-            self.sliders[serial] = slider
-
-            spacer = QSpacerItem(3, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
-
-            value_label = QLabel(f"{slider.value()}")
-            value_label.setFixedWidth(19)
-            value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-            slider.valueChanged.connect(lambda value, label=value_label: label.setText(f"{value}"))
-            slider.valueChanged.connect(lambda value, s=serial: self.update_brightness(s, value))
-
-            slider_layout.addWidget(slider)
-            slider_layout.addItem(spacer)
-            slider_layout.addWidget(value_label)
-            sliders_layout.addLayout(slider_layout)
-
-        self.content_layout.addLayout(sliders_container)
-
-    def update_brightness(self, monitor_id, value):
-        self.brightness_data[monitor_id] = value
-        self.save_data()
-
-
-
-# MARK: PopupPositionFrame
-class PopupPositionFrame(BaseSettingFrame):
-    def __init__(self, main_window):
-        super().__init__(title="Popup Position", 
-                         descr="Choose which screen corner the brightness popup appears in.")
-        self.main_window = main_window
-
-        self.combo = QComboBox()
-        self.combo.addItem("Bottom Right", "bottom_right")
-        self.combo.addItem("Top Right", "top_right")
-        self.combo.addItem("Bottom Left", "bottom_left")
-        self.combo.addItem("Top Left", "top_left")
-        self.combo.setMinimumWidth(180)
-
-        current_pos = getattr(main_window.settings, "popup_position", "bottom_right")
-        idx = self.combo.findData(current_pos)
-        if idx >= 0:
-            self.combo.setCurrentIndex(idx)
-
-        self.combo.currentIndexChanged.connect(self.on_position_changed)
-        self.title_layout.addWidget(self.combo, alignment=Qt.AlignmentFlag.AlignRight)
-
-    def on_position_changed(self, index):
-        pos = self.combo.currentData()
-        logger.info(f"Popup position changed to: {pos}")
-        get_settings().set("popup_position", pos)
-
-
-# MARK: PowerSavingLimitsFrame
-class PowerSavingLimitsFrame(SettingFrame):
-    def __init__(self, settings_window, monitors_order, display_names):
-        super().__init__(settings_window, 
-                         title="Monitor Brightness Limits",
-                         descr="Set the maximum brightness allowed during Power Saving. Set to 100% for no limit.")
-        self.settings_window = settings_window
-        self.monitors_order = monitors_order
-        self.display_names = display_names
-        self.sliders = {}
-        self._debounce_timers = {}
-
-        limits_data = self.settings_window.settings.power_saving_limits or {}
-
-        self.content_layout.setContentsMargins(0, 0, 0, 0)
-        self.content_layout.setSpacing(0)
-
-        sliders_container = QHBoxLayout()
-        sliders_container.setContentsMargins(9, 4, 9, 8)
-        sliders_container.setSpacing(0)
-
-        names_layout = QVBoxLayout()
-        sliders_layout = QVBoxLayout()
-        sliders_container.addLayout(names_layout)
-        sliders_container.addItem(QSpacerItem(6, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
-        sliders_container.addLayout(sliders_layout)
-
-        for serial in monitors_order:
-            label = QLabel(display_names.get(serial, serial))
-            names_layout.addWidget(label)
-
-            slider_layout = QHBoxLayout()
-            slider = NoScrollSlider(Qt.Orientation.Horizontal)
-            slider.setRange(0, 100)
-            initial_val = int(limits_data.get(serial, 100))
-            slider.setValue(initial_val)
-            self.sliders[serial] = slider
-
-            timer = QTimer(self)
-            timer.setSingleShot(True)
-            timer.setInterval(300)
-            timer.timeout.connect(lambda s=serial, sl=slider: self.commit_limit(s, sl.value()))
-            self._debounce_timers[serial] = timer
-
-            spacer = QSpacerItem(3, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
-
-            value_label = QLabel("No limit" if initial_val == 100 else f"{initial_val}%")
-            value_label.setFixedWidth(55)
-            value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-            slider.valueChanged.connect(
-                lambda val, s=serial, lbl=value_label, sl=slider: self.on_slider_value_changed(s, val, lbl, sl)
-            )
-            slider.sliderReleased.connect(
-                lambda s=serial, sl=slider: self.on_slider_released(s, sl)
-            )
-
-            slider_layout.addWidget(slider)
-            slider_layout.addItem(spacer)
-            slider_layout.addWidget(value_label)
-            sliders_layout.addLayout(slider_layout)
-
-        self.content_layout.addLayout(sliders_container)
-
-    def on_slider_value_changed(self, serial, value, label, slider):
-        label.setText("No limit" if value == 100 else f"{value}%")
-        if slider.isSliderDown():
-            # Actively dragging with mouse: update label only, don't spam hardware
-            timer = self._debounce_timers.get(serial)
-            if timer and timer.isActive():
-                timer.stop()
-        else:
-            # Changed without dragging (e.g. keyboard navigation): debounce commit
-            timer = self._debounce_timers.get(serial)
-            if timer:
-                timer.start(300)
-
-    def on_slider_released(self, serial, slider):
-        timer = self._debounce_timers.get(serial)
-        if timer and timer.isActive():
-            timer.stop()
-        self.commit_limit(serial, slider.value())
-
-    def commit_limit(self, serial, value):
-        current_limits = dict(self.settings_window.settings.power_saving_limits or {})
-        if current_limits.get(serial) == int(value):
-            return
-        current_limits[serial] = int(value)
-        self.settings_window.settings.set("power_saving_limits", current_limits)
-        if hasattr(self.settings_window.main_window, "update_power_saving_limits"):
-            self.settings_window.main_window.update_power_saving_limits()
-
-    def on_slider_changed(self, serial, value, label):
-        label.setText("No limit" if value == 100 else f"{value}%")
-        self.commit_limit(serial, value)
-
-
-# MARK: TimeAdjustmentFrame
-class TimeAdjustmentFrame(BaseBrightnessSlidersFrame):
-    def __init__(self, 
-                 settings_window, 
-                 monitors_order, 
-                 display_names, 
-                 time_str=None, 
-                 brightness_data=None):
-        super().__init__(settings_window, 
-                         monitors_order, 
-                         display_names, 
-                         brightness_data)
-
-        self.time_edit = QTimeEdit()
-        self.time_edit.setDisplayFormat("HH:mm")
-        if time_str:
-            self.time_edit.setTime(QTime.fromString(time_str, 'HH:mm'))
-        else:
-            self.time_edit.setTime(QTime.fromString("12:30", 'HH:mm'))
-            # self.time_edit.setTime(self.time_edit.time().currentTime())
-        self.time_edit.timeChanged.connect(self.update_time)
-        self.title_layout.addWidget(self.time_edit)
-
-        self.delete_button = QPushButton("Remove time")
-        self.delete_button.setStyleSheet("padding: 4px 10px;")
-        self.delete_button.clicked.connect(self.delete_frame)
-        self.title_layout.addWidget(self.delete_button)
-        self.title_layout.addStretch() # Add stretch to push widgets to the left
-
-    def save_data(self): # using in BaseBrightnessSlidersFrame
-        self.settings_window.save_adjustment_data()
-
-    def update_time(self):
-        self.save_data()
-
-    def delete_frame(self):
-        self.settings_window.time_adjustment_frames.remove(self)
-        self.deleteLater()
-        self.save_data()
-
-    def get_data(self):
-        return {
-            "time": self.time_edit.time().toString('HH:mm'),
-            "brightness_data": self.brightness_data
-        }
-
-    # def adjust_all_sliders(self, event):
-    #     delta = event.angleDelta().y() // 120  # Each scroll step is 120 units
-    #     for slider in self.sliders.values():
-    #         new_value = max(0, min(100, slider.value() + delta))
-    #         slider.setValue(new_value)
-
-
-
-# MARK: ProfileFrame
-class ProfileFrame(BaseBrightnessSlidersFrame):
-    def __init__(self, 
-                 settings_window, 
-                 monitors_order, 
-                 display_names, 
-                 process=None, 
-                 brightness_data=None,
-                 enabled=True
-                 ):
-        super().__init__(settings_window, 
-                         monitors_order, 
-                         display_names, 
-                         brightness_data)
-
-        self.toggle_bth = BaseToggleButton(
-            initial_state=enabled,
-            callback=self.on_toggle_state
-        )
-        self.title_layout.addWidget(self.toggle_bth)
-
-        self.entry = QLineEdit()
-        self.entry.setPlaceholderText("path/to/app.exe")
-        if process:
-            self.entry.setText(process)
-        self.entry.textChanged.connect(self.on_path_change)
-        self.title_layout.addWidget(self.entry)
-
-        self.select_button = QPushButton("Select")
-        self.select_button.setStyleSheet("padding: 4px 10px;")
-        self.select_button.clicked.connect(self.choose_exe_dialog)
-        self.title_layout.addWidget(self.select_button)
-
-        self.delete_button = QPushButton("Delete")
-        self.delete_button.setStyleSheet("padding: 4px 10px;")
-        self.delete_button.clicked.connect(self.delete_frame)
-        self.title_layout.addWidget(self.delete_button)
-
-        self.update_ui_state(enabled)
-
-    def on_toggle_state(self, checked):
-        self.update_ui_state(checked)
-        self.save_data()
-
-    def update_ui_state(self, enabled):
-        for slider in self.sliders.values():
-            slider.setEnabled(enabled)
-
-    def save_data(self): # using in BaseBrightnessSlidersFrame
-        self.settings_window.save_profiles_data()
-
-    def on_path_change(self, text):
-        self.save_data()
-
-    def delete_frame(self):
-        self.settings_window.profiles_frames.remove(self)
-        self.deleteLater()
-        self.save_data()
-
-    def get_data(self):
-        return {
-            "path": self.entry.text(),
-            "enabled": self.toggle_bth.isChecked(),
-            "brightness_data": self.brightness_data
-        }
-
-    def choose_exe_dialog(self):
-        file_path, _ = QFileDialog.getOpenFileName(
-            self, "Select .exe file", "", "EXE Files (*.exe);;All Files (*)"
-        )
-        if file_path:
-            self.entry.setText(file_path)
-
-
-# MARK: IgnoredProcessRow
-class IgnoredProcessRow(QWidget):
-    def __init__(self, settings_window, pattern: str):
-        super().__init__()
-        self.settings_window = settings_window
-        self.pattern = pattern
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 2, 0, 2)
-
-        self.entry = QLineEdit(pattern)
-        self.entry.setReadOnly(True)
-        layout.addWidget(self.entry, stretch=1)
-
-        self.delete_button = QPushButton("Delete")
-        self.delete_button.setStyleSheet("padding: 4px 10px;")
-        self.delete_button.clicked.connect(lambda: self.settings_window.remove_ignored_process(self.pattern))
-        layout.addWidget(self.delete_button)
-
-
-
-# MARK: ScrollableTab
-class ScrollableTab(QWidget):
-    def __init__(self, parent=None):
+        return True
+    except Exception:
+        return False
+
+
+# MARK: ModernTab (Reusable Responsive Page Container)
+class ModernTab(QScrollArea):
+    """
+    Drop-in replacement for MoniTune's legacy ScrollableTab.
+
+    Usage:
+        tab = ModernTab("Brightness", "Tune display brightness levels.")
+        tab.layout_.addWidget(SettingFrame(...))
+    """
+    def __init__(self, title: str, subtitle: str = None, parent=None):
         super().__init__(parent)
-        # self.setStyleSheet("background-color: red;")
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setObjectName("TabScrollArea")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
-        scroll_area = QScrollArea()
-        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        scroll_area.setWidgetResizable(True)
+        outer_widget = QWidget()
+        outer_widget.setObjectName("TabOuterWidget")
+        outer_layout = QHBoxLayout(outer_widget)
+        outer_layout.setContentsMargins(8, 14, 8, 20)
 
-        container = QWidget()
-        # container.setStyleSheet("background-color: blue;")
-        self.layout_ = QVBoxLayout(container)
-        self.layout_.setAlignment(Qt.AlignmentFlag.AlignTop)
-        scroll_area.setWidget(container)
-        layout.addWidget(scroll_area)
+        # 1. Left stretch space to center container on wide windows
+        outer_layout.addStretch(1)
 
+        # 2. Main content container:
+        #    - maximumWidth(680) keeps it centered and readable on wide windows
+        #    - Expanding size policy allows it to shrink smoothly on small windows
+        self.container = QWidget()
 
-
-# MARK: SettingsWindow
-class SettingsWindow(QWidget):
-    def __init__(self, main_window):
-        super().__init__()
+        # self.container.setMaximumWidth(680)
+        self.container.setMaximumWidth(600)
         
+        self.container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.container.setObjectName("TabContainer")
+
+        # Public layout compatible with legacy ScrollableTab.layout_
+        self.layout_ = QVBoxLayout(self.container)
+        self.layout_.setContentsMargins(0, 0, 0, 0)
+        self.layout_.setSpacing(6)
+        self.layout_.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        # Header Title
+        title_label = QLabel(title)
+        title_label.setObjectName("PageTitle")
+        title_font = title_label.font()
+        title_font.setPointSize(16)
+        title_font.setBold(True)
+        title_label.setFont(title_font)
+        self.layout_.addWidget(title_label)
+
+        if subtitle:
+            sub_label = QLabel(subtitle)
+            sub_label.setObjectName("PageSubtitle")
+            sub_label.setWordWrap(True)
+            self.layout_.addWidget(sub_label)
+
+        self.layout_.addSpacing(8)
+
+        # High stretch factor (100) ensures container takes full width up to 680px,
+        # then side stretches take over equally to keep it strictly centered
+        outer_layout.addWidget(self.container, 100, Qt.AlignmentFlag.AlignTop)
+
+        # 3. Right stretch space to center container on wide windows
+        outer_layout.addStretch(1)
+
+        self.setWidget(outer_widget)
+        self.viewport().setAutoFillBackground(False)
+        outer_widget.setAutoFillBackground(False)
+
+        # Debug: enable background painting for layout visualization (commented out for future use)
+        # outer_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        # self.container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+    def add_widget(self, widget: QWidget):
+        self.layout_.addWidget(widget)
+
+    def add_section_title(self, text: str):
+        lbl = QLabel(text)
+        lbl.setObjectName("SectionTitle")
+        self.layout_.addSpacing(8)
+        self.layout_.addWidget(lbl)
+
+
+# MARK: Main Settings Window Skeleton
+class SettingsWindow(QMainWindow):
+    """
+    Modern Settings Window with unified Windows 11 background:
+    - Sidebar and content share the exact same continuous canvas.
+    - Centered content on wide windows.
+    - Responsive width: shrinks smoothly without clipping.
+    """
+
+    TABS = [
+        "General",
+        "Refresh Rate",
+        "Brightness",
+        "Power Saving",
+        "Profiles",
+        "DDC / CI",
+        "About",
+    ]
+
+    def __init__(self, main_window=None, initial_theme: str = "Dark"):
+        super().__init__()
         self.main_window = main_window
-        self.settings = get_settings()
-        self.theme = self.main_window.theme
-        self.color_theme = self.main_window.color_theme
+        self.theme = getattr(main_window, "theme", initial_theme) if main_window else initial_theme
+        self.color_theme = getattr(main_window, "color_theme", self.theme) if main_window else self.theme
+        self.settings = getattr(main_window, "settings", None) or get_settings()
+        self.is_laptop = getattr(main_window, "is_laptop", None)
+        if self.is_laptop is None:
+            self.is_laptop = is_laptop()
 
         self.setWindowTitle(f"{cfg.app_name} Settings")
         self.setWindowIcon(QIcon(cfg.icons["monitune"]["Light"]))
-        
-        self.resize(520, 620)
-        self.setMinimumWidth(520)
-        self.setMinimumHeight(400)
+        # Original width:
+        # self.resize(900, 620)
+        # 20% smaller default width (900px -> 720px):
+        self.resize(720, 620)
+        self.setMinimumSize(640, 400)
 
-        settings_layout = QVBoxLayout(self)
-        settings_layout.setContentsMargins(0, 0, 0, 0)
+        # Enable translucency so Windows 11 Mica backdrop is continuous across the window
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
 
-        self.tab_widget = QTabWidget()
-        # self.tab_widget.setDocumentMode(True)
-        # self.tab_widget.setStyleSheet(f"""
-        #                               QTabWidget::pane {{
-        #                                     background-color: transparent;
-        #                                 }}
-        #                               """)
+        central_widget = QWidget()
+        central_widget.setObjectName("CentralWidget")
+        # central_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # Debug: enable background painting
+        self.setCentralWidget(central_widget)
 
-        self.selected_tab = 0  # Variable to store the selected tab index
-        self.tab_widget.currentChanged.connect(self.on_tab_change)
-        settings_layout.addWidget(self.tab_widget)
+        root_layout = QHBoxLayout(central_widget)
+        # Original margins (10px on all sides):
+        # root_layout.setContentsMargins(10, 10, 10, 10)
+        # Flush to top, bottom, and right edges; 10px preserved on the left:
+        root_layout.setContentsMargins(10, 0, 0, 0)
+        # root_layout.setSpacing(6)
+        root_layout.setSpacing(0)
+
+        # -------------------------------------------------------------
+        # 1. Left Sidebar (Compact 165px, Unified Canvas)
+        # -------------------------------------------------------------
+        sidebar = QWidget()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(165)
+        # sidebar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # Debug: enable background painting
+
+        sidebar_layout = QVBoxLayout(sidebar)
+        sidebar_layout.setContentsMargins(4, 6, 4, 6)
+        sidebar_layout.setSpacing(4)
+
+        # Header Title (commented out as it is already displayed in the title bar)
+        # header_title = QLabel("MoniTune")
+        # header_title.setObjectName("BrandTitle")
+        # sidebar_layout.addWidget(header_title)
+        # sidebar_layout.addSpacing(6)
+
+        # Navigation List (Vertical Tabs)
+        self.nav_list = QListWidget()
+        self.nav_list.setObjectName("NavList")
+        self.nav_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.nav_list.setFrameShape(QFrame.Shape.NoFrame)
+        self.nav_list.viewport().setAutoFillBackground(False)
+        self.nav_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        item_height = 36
+        for name in self.TABS:
+            item = QListWidgetItem(name)
+            item.setSizeHint(QSize(0, item_height))
+            self.nav_list.addItem(item)
+
+        total_list_height = len(self.TABS) * item_height + 6
+        self.nav_list.setFixedHeight(total_list_height)
+
+        sidebar_layout.addWidget(self.nav_list)
+        sidebar_layout.addStretch(1)
+
+        root_layout.addWidget(sidebar)
+
+        # -------------------------------------------------------------
+        # 2. Right Content Stack (QStackedWidget)
+        # -------------------------------------------------------------
+        self.stack = QStackedWidget()
+        self.stack.setObjectName("ContentStack")
+        # self.stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)  # Debug: enable background painting
+        root_layout.addWidget(self.stack, 1)
+
+        self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
+
+        # Variables for monitors info
+        self.monitors_info = []
+        self.monitors_dict = {}
+        self.monitors_order = []
+        self.custom_monitor_names = {}
+        self.display_names = {}
+        self.short_display_names = {}
 
         # variables
         self.time_adjustment_data = {}  # Dictionary to store time and brightness data
         self.time_adjustment_frames = []  # List to store TimeAdjustmentFrame instances
-        # print("self.time_adjustment_data", self.time_adjustment_data)
 
         self.profiles_data = {}
         self.profiles_frames = []
         self.ap_timer = None
-        
-        # self.serial_list = []
+        self.active_process = ""
+        self.exe_path = ""
 
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        # Apply initial theme and build tabs
+        self.set_theme(self.theme)
+        self.nav_list.setCurrentRow(0)
 
-    # MARK: showEvent()
-    def showEvent(self, event):
-        logger.info("Settings window opened")
-        # self.update_tab_widget()
-        QTimer.singleShot(0, self.update_tab_widget)
-        super().showEvent(event)
+    def __getattr__(self, name: str):
+        if hasattr(self, "settings") and hasattr(self.settings, name):
+            return getattr(self.settings, name)
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
 
-        if self.ap_timer and (not self.ap_timer.isActive()):
-            self.ap_timer.start(1000)
-            logger.info("ap_timer started")
+    def get_monitor_icon_path(self, monitor) -> str:
+        """Returns the appropriate icon path (laptop or external monitor) based on monitor type."""
+        if isinstance(monitor, (str, int)) and hasattr(self, "monitors_dict"):
+            monitor = self.monitors_dict.get(monitor)
+        if monitor and getattr(monitor, "device_name", None) == "\\\\.\\DISPLAY1" and self.is_laptop:
+            return cfg.icons["laptop"][self.theme]
+        return cfg.icons["monitor"][self.theme]
 
-    # MARK: closeEvent()
-    def closeEvent(self, event):
-        logger.info("Settings window closed and unloaded")
-
-        if self.ap_timer and self.ap_timer.isActive():
-            self.ap_timer.stop()
-            logger.info("ap_timer stopped")
-
-        if self.main_window:
-            self.main_window.settings_window = None
-
-        super().closeEvent(event)
-
-    # MARK: hideEvent()
-    def hideEvent(self, event):
-        super().hideEvent(event)
-        logger.info("Settings window hidden")
-
-        if self.ap_timer:
-            self.ap_timer.stop()
-            logger.info("ap_timer stopped")
-
-
+    def update_autostart(self, checked=None): pass
+    def update_central_widget(self, checked=None): pass
+    def update_logging(self, checked=None): pass
+    def execute_recent_task(self): pass
+    def on_sync_windows_energy_saver_toggled(self, checked=None): pass
+    def on_power_saving_enabled_toggled(self, checked=None): pass
+    def update_power_saving_limits(self): pass
+    def toggle_process_listener(self, checked=None): pass
 
     # MARK: save_adjustment_data()
-    def save_adjustment_data(self):
+    def save_adjustment_data(self, apply: bool = True):
 
         self.time_adjustment_data = {
             frame.get_data()["time"]: frame.get_data()["brightness_data"]
@@ -1040,7 +343,13 @@ class SettingsWindow(QWidget):
         sorted_time_adjustment_data = dict(sorted(self.time_adjustment_data.items()))
 
         logger.info(f"Collected time adjustment data: {sorted_time_adjustment_data}")
-        self.settings.time_adjustment_data = sorted_time_adjustment_data
+        self.settings.set("time_adjustment_data", sorted_time_adjustment_data, force=True)
+
+        if apply:
+            if hasattr(self.main_window, "update_time_adjustment"):
+                self.main_window.update_time_adjustment()
+            elif hasattr(self.main_window, "execute_recent_task") and getattr(self.settings, "enable_time_adjustment", False):
+                self.main_window.execute_recent_task()
 
 
     # MARK: save_profiles_data()
@@ -1097,93 +406,115 @@ class SettingsWindow(QWidget):
             row = IgnoredProcessRow(self, pattern)
             self.ignored_list_layout.addWidget(row)
 
+    # MARK: showEvent()
+    def showEvent(self, event):
+        logger.info("Settings window opened")
+        QTimer.singleShot(0, self.update_tab_widget)
+        super().showEvent(event)
+        apply_windows_mica(self, is_dark=(self.theme == "Dark"))
 
+        if self.ap_timer and (not self.ap_timer.isActive()):
+            self.ap_timer.start(1000)
+            logger.info("ap_timer started")
+
+    # MARK: closeEvent()
+    def closeEvent(self, event):
+        logger.info("Settings window closed and unloaded")
+
+        if self.ap_timer and self.ap_timer.isActive():
+            self.ap_timer.stop()
+            logger.info("ap_timer stopped")
+
+        if self.main_window:
+            self.main_window.settings_window = None
+        super().closeEvent(event)
+
+    # MARK: hideEvent()
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        logger.info("Settings window hidden")
+
+        if self.ap_timer:
+            self.ap_timer.stop()
+            logger.info("ap_timer stopped")
 
     # MARK: show_main_window()
     def show_main_window(self):
-        QTimer.singleShot(400, self.main_window.show)
-
-
-    # Mark: on_tab_change()
-    def on_tab_change(self, index):
-        logger.debug(f"on_tab_change index: {index}")
-        self.selected_tab = index
-
+        if self.main_window and hasattr(self.main_window, "show"):
+            QTimer.singleShot(400, self.main_window.show)
 
     # MARK: update_tab_widget()
     def update_tab_widget(self, force=False):
         start_time = time.time()
-        
-        monitors_info = get_monitors()
+        self._rebuild_tabs()
+        logger.info(f"update_tab_widget took {time.time() - start_time:.4f} seconds")
 
-        # # prevent unnecessary updates
-        # serial_list = [monitor.serial for monitor in monitors_info]
-        # if (serial_list == self.serial_list) and (not force):
-        #     logger.info("Monitors info not changed")
-        #     return
-        # self.serial_list = serial_list
-
-
-        self.tab_widget.blockSignals(True)
-        # Clear old widgets
-        # print("Clearing tabs : ", self.tab_widget.count())
-        while self.tab_widget.count(): # num of tabs
-            self.tab_widget.removeTab(0) # remove the first tab
-
-        self.time_adjustment_frames = [] # clear the list of frames
-        self.profiles_frames = [] # clear the list of frames
-
-
-        # hidden_displays = reg_read_list(cfg.REGISTRY_PATH, "HiddenDisplays")
-        # # Exclude monitors that are in self.hidden_displays
-        # monitors_info = [monitor for monitor in monitors_info if monitor.serial not in hidden_displays]
-
-        # Створюємо словник, де ключ — серійний номер
-        monitors_dict = {monitor.serial: monitor for monitor in monitors_info}
-        reg_order = self.settings.monitors_order
-        # Сортуємо список моніторів відповідно до порядку з реєстру
-        monitors_order = [serial for serial in reg_order if serial in monitors_dict]
-        # Додаємо монітори, яких немає в реєстрі, в кінець списку
-        monitors_order += [monitor.serial for monitor in monitors_info if monitor.serial not in monitors_order]
-        custom_monitor_names = self.settings.custom_monitor_names
-
-        display_names = {}
-        short_display_names = {}
-        for monitor in monitors_info:
-            serial = monitor.serial
-            if serial in custom_monitor_names:
-                display_names[serial] = f"{custom_monitor_names[serial]} ({monitor.display_name})"
-                short_display_names[serial] = custom_monitor_names[serial]
+    def _build_tabs(self):
+        """Instantiate ModernTab pages."""
+        for name in self.TABS:
+            tab = ModernTab(title=name)
+            if name == "General":
+                self._build_general_tab(tab)
+            elif name == "Refresh Rate":
+                self._build_refresh_rate_tab(tab)
+            elif name == "Brightness":
+                self._build_brightness_tab(tab)
+            elif name == "Power Saving":
+                self._build_power_saving_tab(tab)
+            elif name == "Profiles":
+                self._build_profiles_tab(tab)
+            elif name in ("DDC / CI", "DDC/CI"):
+                self._build_ddc_ci_tab(tab)
+            elif name == "About":
+                self._build_about_tab(tab)
             else:
-                display_names[serial] = monitor.display_name
-                short_display_names[serial] = monitor.display_name
+                placeholder_card = QFrame()
+                placeholder_card.setObjectName("SettingCardPlaceholder")
+                card_layout = QVBoxLayout(placeholder_card)
+                card_layout.setContentsMargins(14, 14, 14, 14)
 
+                label = QLabel(
+                    f"Content for '{name}' tab.\n"
+                    f"Plug existing MoniTune SettingFrames here via tab.layout_.addWidget(...)"
+                )
+                label.setObjectName("PlaceholderLabel")
+                label.setWordWrap(True)  # Essential: allows card to shrink smoothly on narrow windows
+                card_layout.addWidget(label)
 
-        # MARK: General Tab
-        general_tab = ScrollableTab()
-        self.tab_widget.addTab(general_tab, "General")
-        
-        general_tab.layout_.addWidget(SettingToggleFrame(main_window=self.main_window, 
+                tab.layout_.addWidget(placeholder_card)
+            self.stack.addWidget(tab)
+
+    # MARK: General Tab
+    def _build_general_tab(self, general_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
+
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window, 
                                                            title="Launch on startup",
                                                            descr=None, # tool_tip="Launch MoniTune on Windows startup"
                                                            setting_name="launch_on_startup", 
                                                            reg_setting_name="LaunchOnStartup",
-                                                           callback=self.main_window.update_autostart))
+                                                           callback=getattr(main_window, "update_autostart", None)))
 
-        general_tab.layout_.addWidget(SettingToggleFrame(main_window=self.main_window, 
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window, 
                                                            title="Rounded Corners",
                                                            descr="Enable rounded corners for the main window.",
                                                            setting_name="enable_rounded_corners", 
                                                            reg_setting_name="EnableRoundedCorners",
-                                                           callback=self.main_window.update_central_widget))
+                                                           callback=getattr(main_window, "update_central_widget", None)))
         
-        general_tab.layout_.addWidget(SettingToggleFrame(main_window=self.main_window,
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window,
                                                            title="Show Resolutions",
                                                            descr="Show resolution selector for each monitor.",
                                                            setting_name="show_resolution",
                                                            reg_setting_name="ShowResolution"))
 
-        general_tab.layout_.addWidget(SettingToggleFrame(main_window=self.main_window, 
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window, 
                                                            title="Fusion Theme [Experimental]",
                                                            descr="Enable Fusion theme. Requires app restart.",
                                                            setting_name="enable_fusion_theme", 
@@ -1191,18 +522,18 @@ class SettingsWindow(QWidget):
                                                            callback=None,
                                                            after_restart=True))
 
-        general_tab.layout_.addWidget(SettingToggleFrame(main_window=self.main_window, 
+        general_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window, 
                                                            title="Enable Logging",
                                                            descr="Save application logs to MoniTune.log file.",
                                                            setting_name="enable_logging", 
                                                            reg_setting_name="EnableLogging",
-                                                           callback=self.main_window.update_logging))
+                                                           callback=getattr(main_window, "update_logging", None)))
 
-        general_tab.layout_.addWidget(BreakReminderSettingFrame(self.main_window))
+        general_tab.layout_.addWidget(BreakReminderSettingFrame(main_window))
 
         
 
-        tray_icon_selector = TrayIconSelector(self.main_window)
+        tray_icon_selector = TrayIconSelector(main_window)
         tray_icon = self.settings.tray_icon
         logger.info(f"tray_icon: {tray_icon}")
         tray_icon_selector.select_icon(tray_icon)
@@ -1255,7 +586,7 @@ class SettingsWindow(QWidget):
             row_layout.setContentsMargins(0, 0, 0, 0)
 
             icon = QLabel()
-            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            icon.setPixmap(QIcon(self.get_monitor_icon_path(monitors_dict[serial])).pixmap(22, 22))
             row_layout.addWidget(icon)
 
             label = QLabel(f"{monitors_dict[serial].display_name}")
@@ -1324,7 +655,7 @@ class SettingsWindow(QWidget):
             layout.setContentsMargins(8, 0, 8, 0)
 
             icon = QLabel()
-            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            icon.setPixmap(QIcon(self.get_monitor_icon_path(monitors_dict[serial])).pixmap(22, 22))
             icon.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             layout.addWidget(icon)
 
@@ -1364,11 +695,17 @@ class SettingsWindow(QWidget):
 
 
 
-        # MARK: Refresh Rates Tab
-        refresh_rate_tab = ScrollableTab()
-        self.tab_widget.addTab(refresh_rate_tab, "Refresh Rate")
+    # MARK: Refresh Rate Tab
+    def _build_refresh_rate_tab(self, refresh_rate_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
 
-        refresh_rate_tab.layout_.addWidget(SettingToggleFrame(main_window=self.main_window,
+        refresh_rate_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window,
                                                                 title="Show Refresh Rates",
                                                                 descr="Show buttons to change refresh rate of monitors.",
                                                                 setting_name="show_refresh_rates",
@@ -1408,7 +745,7 @@ class SettingsWindow(QWidget):
             # exclude_rr_monitor_frame.title_layout.setSpacing(6)
 
             icon = QLabel()
-            icon.setPixmap(QIcon(cfg.icons["monitor"][self.theme]).pixmap(22, 22))
+            icon.setPixmap(QIcon(self.get_monitor_icon_path(monitor)).pixmap(22, 22))
             exclude_rr_monitor_frame.title_layout.addWidget(icon)
 
             rr_label = QLabel(display_names[serial])
@@ -1436,11 +773,17 @@ class SettingsWindow(QWidget):
 
 
 
-        # MARK: Brightness Tab
-        brightness_tab = ScrollableTab()
-        self.tab_widget.addTab(brightness_tab, "Brightness")
+    # MARK: Brightness Tab
+    def _build_brightness_tab(self, brightness_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
 
-        brightness_tab.layout_.addWidget(SettingToggleFrame(main_window=self.main_window,
+        brightness_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window,
                                                               title="Restore Last Brightness",
                                                               descr="Restore the last brightness level when window opens.",
                                                               setting_name="restore_last_brightness",
@@ -1451,19 +794,19 @@ class SettingsWindow(QWidget):
                                    title="Show Popup on background change", 
                                    descr="Show app window when brightness changing in background.")
 
-        skip_popup_frame = SettingToggleFrame(main_window=self.main_window,
+        skip_popup_frame = SettingToggleFrame(main_window=main_window,
                                               title="Skip Popup if brightness unchanged",
                                               descr="Do not show popup if monitors already match the target brightness.",
                                               setting_name="skip_popup_if_unchanged",
                                               reg_setting_name="SkipPopupIfUnchanged")
 
-        position_frame = PopupPositionFrame(main_window=self.main_window)
+        position_frame = PopupPositionFrame(main_window=main_window)
 
         def on_popup_toggled(checked):
             skip_popup_frame.setEnabled(checked)
             position_frame.setEnabled(checked)
 
-        popup_toggle = SettingToggleButton(self.main_window,
+        popup_toggle = SettingToggleButton(main_window,
                                            tool_tip="Show app window when brightness changing in background.",
                                            setting_name="show_brightness_popup",
                                            reg_setting_name="ShowBrightnessPopup",
@@ -1483,15 +826,15 @@ class SettingsWindow(QWidget):
                                              title="Time Adjustment", 
                                              descr="Automatically set your monitors to a specific brightness level at a desired time.")
 
-        time_adjustment_toggle = SettingToggleButton(self.main_window,
+        time_adjustment_toggle = SettingToggleButton(main_window,
                                                      "Automatically adjust brightness depending on the time.",
                                                      "enable_time_adjustment",
                                                      "EnableTimeAdjustment",
-                                                     callback=self.main_window.execute_recent_task
+                                                     callback=getattr(main_window, "execute_recent_task", None)
                                                      )
         time_adjustment_frame.title_layout.addWidget(time_adjustment_toggle)
 
-        time_adjustment_frame.content_layout.addWidget(SettingToggleFrame(main_window=self.main_window,
+        time_adjustment_frame.content_layout.addWidget(SettingToggleFrame(main_window=main_window,
                                                                      title="Check at app startup",
                                                                      descr=f"Adjust the brightness to match the most relevant time when {cfg.app_name} starts.",
                                                                      setting_name="time_adjustment_startup",
@@ -1500,24 +843,35 @@ class SettingsWindow(QWidget):
         def add_time_adjustment_frame(time_str=None, brightness_data=None, highlight=False):
             # print("Adding time adjustment frame")
             frame = TimeAdjustmentFrame(self, monitors_order, display_names, time_str, brightness_data)
+            frame.setMaximumWidth(16777215)  # Allow frame to stretch to container width
             self.time_adjustment_frames.append(frame)
             scroll_layout.insertWidget(1, frame) # Add to the top of the scroll area
             # Highlight the newly added frame
             if highlight:
                 frame.highlight_frame()
 
-        add_frame_btn = QPushButton("Add a time")
-        add_frame_btn.setStyleSheet("padding: 5px 15px;")
+        add_time_row = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        add_time_row.setObjectName("SettingFrame")
+        add_time_layout = QHBoxLayout(add_time_row)
+        add_time_label = QLabel("Add a time")
+        add_time_layout.addWidget(add_time_label)
+        add_time_layout.addStretch()
+
+        add_frame_btn = AccentPushButton("Add time")
+        add_frame_btn.setMinimumHeight(28)
         add_frame_btn.clicked.connect(lambda: (add_time_adjustment_frame(highlight=True), 
-                                               self.save_adjustment_data()))
+                                               self.save_adjustment_data(apply=False)))
+        add_time_layout.addWidget(add_frame_btn)
 
         scroll_content = QWidget()
         scroll_layout = QVBoxLayout(scroll_content)
         scroll_layout.setContentsMargins(0, 0, 0, 0)
         # scroll_layout.setSpacing(0)
-        scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        # Original:
+        # scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        scroll_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        scroll_layout.addWidget(add_frame_btn)
+        scroll_layout.addWidget(add_time_row)
 
         time_adjustment_frame.content_layout.addWidget(scroll_content)
         brightness_tab.layout_.addWidget(time_adjustment_frame)
@@ -1531,9 +885,15 @@ class SettingsWindow(QWidget):
 
 
 
-        # MARK: Power Saving Tab
-        power_saving_tab = ScrollableTab()
-        self.tab_widget.addTab(power_saving_tab, "Power Saving")
+    # MARK: Power Saving Tab
+    def _build_power_saving_tab(self, power_saving_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
 
         power_saving_frame = SettingFrame(
             settings_window=self,
@@ -1542,12 +902,12 @@ class SettingsWindow(QWidget):
         )
 
         sync_windows_frame = SettingToggleFrame(
-            main_window=self.main_window,
+            main_window=main_window,
             title="Follow Windows Energy Saver",
             descr="Automatically activate power saving limits when Windows Energy Saver turns on, and deactivate when it turns off.",
             setting_name="sync_windows_energy_saver",
             reg_setting_name="SyncWindowsEnergySaver",
-            callback=self.main_window.on_sync_windows_energy_saver_toggled
+            callback=getattr(main_window, "on_sync_windows_energy_saver_toggled", None)
         )
 
         limits_frame = PowerSavingLimitsFrame(
@@ -1557,10 +917,11 @@ class SettingsWindow(QWidget):
         def on_limits_enabled(checked):
             sync_windows_frame.setEnabled(checked)
             limits_frame.setEnabled(checked)
-            self.main_window.on_power_saving_enabled_toggled(checked)
+            if hasattr(main_window, "on_power_saving_enabled_toggled"):
+                main_window.on_power_saving_enabled_toggled(checked)
 
         power_saving_toggle = SettingToggleButton(
-            main_window=self.main_window,
+            main_window=main_window,
             tool_tip="Enable or disable power saving brightness limits.",
             setting_name="enable_power_saving_limits",
             reg_setting_name="EnablePowerSavingLimits",
@@ -1576,16 +937,24 @@ class SettingsWindow(QWidget):
 
         power_saving_tab.layout_.addWidget(power_saving_frame)
 
-        # MARK: Profiles Tab
-        profiles_tab = ScrollableTab()
-        self.tab_widget.addTab(profiles_tab, "Profiles")
+
+
+    # MARK: Profiles Tab
+    def _build_profiles_tab(self, profiles_tab: ModernTab):
+        main_window = self.main_window or self
+        monitors_info = self.monitors_info
+        monitors_dict = self.monitors_dict
+        monitors_order = self.monitors_order
+        custom_monitor_names = self.custom_monitor_names
+        display_names = self.display_names
+        short_display_names = self.short_display_names
 
         profiles_frame = SettingFrame(self, "Profiles", "Automatically adjust brightness depending on the focused app.")
-        profiles_toggle = SettingToggleButton(self.main_window,
+        profiles_toggle = SettingToggleButton(main_window,
                                        "Automatically adjust brightness depending on the focused app.",
                                        "enable_profiles",
                                        "EnableProfiles",
-                                       callback=self.main_window.toggle_process_listener
+                                       callback=getattr(main_window, "toggle_process_listener", None)
                                        )
         # profiles_frame.title_layout.addStretch()
         profiles_frame.title_layout.addWidget(profiles_toggle)
@@ -1593,6 +962,7 @@ class SettingsWindow(QWidget):
 
         def add_profile_frame(path=None, brightness_data=None, highlight=False, enabled=True):
             frame = ProfileFrame(self, monitors_order, display_names, path, brightness_data, enabled=enabled)
+            frame.setMaximumWidth(16777215)  # Allow frame to stretch to container width
             self.profiles_frames.append(frame)
             center_layout.insertWidget(1, frame) # Add to the top
             # Highlight the newly added frame
@@ -1600,8 +970,8 @@ class SettingsWindow(QWidget):
                 frame.highlight_frame()
 
         def update_ap_line_edit():
-            path = self.main_window.active_process
-            if path == self.main_window.exe_path:
+            path = getattr(main_window, "active_process", "")
+            if path == getattr(main_window, "exe_path", ""):
                 logger.debug(f"update_ap_line_edit MoniTune is active ({path})")
                 return
             logger.debug(f"update_ap_line_edit: {path}")
@@ -1609,6 +979,7 @@ class SettingsWindow(QWidget):
 
         # active process frame
         ap_frame = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        ap_frame.setObjectName("SettingFrame")  # Match stylesheet for Mica translucent card background
         ap_frame_layout = QHBoxLayout(ap_frame)
 
         ap_frame_label = QLabel("Active app:")
@@ -1641,12 +1012,13 @@ class SettingsWindow(QWidget):
 
         # Debounce / Switch delay row
         delay_row = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        delay_row.setObjectName("SettingFrame")  # Match stylesheet for Mica translucent card background
         delay_layout = QHBoxLayout(delay_row)
         delay_label = QLabel("Switch delay:")
         delay_layout.addWidget(delay_label)
         delay_layout.addStretch()
 
-        delay_spinbox = QSpinBox()
+        delay_spinbox = NoScrollSpinBox()
         delay_spinbox.setRange(0, 2000)
         delay_spinbox.setSingleStep(50)
         delay_spinbox.setSuffix(" ms")
@@ -1675,18 +1047,28 @@ class SettingsWindow(QWidget):
         profiles_frame.content_layout.addWidget(hint_frame)
 
         # profiles frames
-        add_frame_btn = QPushButton("Add profile")
-        add_frame_btn.setStyleSheet("padding: 5px 15px;")
+        add_profile_row = QFrame(frameShape=QFrame.Shape.StyledPanel)
+        add_profile_row.setObjectName("SettingFrame")
+        add_profile_layout = QHBoxLayout(add_profile_row)
+        add_profile_label = QLabel("Add a profile")
+        add_profile_layout.addWidget(add_profile_label)
+        add_profile_layout.addStretch()
+
+        add_frame_btn = AccentPushButton("Add profile")
+        add_frame_btn.setMinimumHeight(28)
         add_frame_btn.clicked.connect(lambda: (add_profile_frame(highlight=True), 
                                                self.save_profiles_data()))
+        add_profile_layout.addWidget(add_frame_btn)
 
         center_widget = QWidget()
         center_layout = QVBoxLayout(center_widget)
         center_layout.setContentsMargins(0, 0, 0, 0)
         # scroll_layout.setSpacing(0)
-        center_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        # Original:
+        # center_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        center_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        center_layout.addWidget(add_frame_btn)
+        center_layout.addWidget(add_profile_row)
 
         profiles_frame.content_layout.addWidget(center_widget)
 
@@ -1754,11 +1136,11 @@ class SettingsWindow(QWidget):
 
 
 
-        # MARK: DDC/CI Tab
-        dcc_ci_tab = ScrollableTab()
-        self.tab_widget.addTab(dcc_ci_tab, "DDC/CI")
+    # MARK: DDC/CI Tab
+    def _build_ddc_ci_tab(self, dcc_ci_tab: ModernTab):
+        main_window = self.main_window or self
 
-        dcc_ci_tab.layout_.addWidget(SettingToggleFrame(main_window=self.main_window,
+        dcc_ci_tab.layout_.addWidget(SettingToggleFrame(main_window=main_window,
                                                           title="Show Contrast Sliders [Experimental]",
                                                           descr=None, # tool_tip="Show sliders to change contrast"
                                                           setting_name="show_contrast_sliders",
@@ -1766,10 +1148,8 @@ class SettingsWindow(QWidget):
 
 
 
-        # MARK: About Tab
-        about_tab = ScrollableTab()
-        self.tab_widget.addTab(about_tab, "About")
-
+    # MARK: About Tab
+    def _build_about_tab(self, about_tab: ModernTab):
         def check_update():
             # update_available, latest_version = self.main_window.check_for_update()
             update_available, latest_version = check_github_update_available(
@@ -1813,23 +1193,185 @@ class SettingsWindow(QWidget):
         learn_more_label.setOpenExternalLinks(True)  # Allows you to open links in the browser
         about_tab.layout_.addWidget(learn_more_label, alignment=Qt.AlignmentFlag.AlignCenter)
 
+    # -----------------------------------------------------------------
+    # Unified Theme Management (Minimal CSS, No Hardcoded Boilerplate)
+    # -----------------------------------------------------------------
+    # MARK: _rebuild_tabs()
+    def _rebuild_tabs(self):
+        """Rebuilds all tabs from scratch to ensure complete theme consistency."""
+        monitors_info = get_monitors()
+
+        # Створюємо словник, де ключ — серійний номер
+        monitors_dict = {monitor.serial: monitor for monitor in monitors_info}
+        reg_order = self.settings.monitors_order
+        # Сортуємо список моніторів відповідно до порядку з реєстру
+        monitors_order = [serial for serial in reg_order if serial in monitors_dict]
+        # Додаємо монітори, яких немає в реєстрі, в кінець списку
+        monitors_order += [monitor.serial for monitor in monitors_info if monitor.serial not in monitors_order]
+        custom_monitor_names = self.settings.custom_monitor_names
+
+        display_names = {}
+        short_display_names = {}
+        for monitor in monitors_info:
+            serial = monitor.serial
+            if serial in custom_monitor_names:
+                display_names[serial] = f"{custom_monitor_names[serial]} ({monitor.display_name})"
+                short_display_names[serial] = custom_monitor_names[serial]
+            else:
+                display_names[serial] = monitor.display_name
+                short_display_names[serial] = monitor.display_name
+
+        self.monitors_info = monitors_info
+        self.monitors_dict = monitors_dict
+        self.monitors_order = monitors_order
+        self.custom_monitor_names = custom_monitor_names
+        self.display_names = display_names
+        self.short_display_names = short_display_names
+
+        if hasattr(self, "ap_timer") and self.ap_timer:
+            self.ap_timer.stop()
+            self.ap_timer.deleteLater()
+            self.ap_timer = None
+
+        self.time_adjustment_frames = [] # clear the list of frames
+        self.profiles_frames = [] # clear the list of frames
+
+        current_idx = self.stack.currentIndex() if hasattr(self, "stack") and self.stack.count() > 0 else 0
+        while self.stack.count():
+            widget = self.stack.widget(0)
+            self.stack.removeWidget(widget)
+            widget.deleteLater()
+
+        self._build_tabs()
+
+        if 0 <= current_idx < self.stack.count():
+            self.stack.setCurrentIndex(current_idx)
+            if hasattr(self, "nav_list"):
+                self.nav_list.blockSignals(True)
+                self.nav_list.setCurrentRow(current_idx)
+                self.nav_list.blockSignals(False)
+
+    def set_theme(self, theme_name: str):
+        """
+        Switches between Dark and Light mode.
+        Synchronizes Qt colorScheme, window palette, Windows 11 Mica, and re-renders tabs.
+        """
+        self.theme = theme_name
+        self.color_theme = theme_name
+        is_dark = (self.theme == "Dark")
+
+        # Update Qt Application Color Scheme so native controls and text adapt
+        app = QApplication.instance()
+        if app:
+            hints = app.styleHints()
+            if hints and hasattr(hints, "setColorScheme"):
+                hints.setColorScheme(Qt.ColorScheme.Dark if is_dark else Qt.ColorScheme.Light)
+            self.setPalette(app.palette())
+            for child in self.findChildren(QWidget):
+                child.setPalette(app.palette())
+
+        # Update Windows 11 DWM Mica & Titlebar mode
+        apply_windows_mica(self, is_dark=is_dark)
+
+        # Translucent Mica card tokens
+        card_bg = "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(255, 255, 255, 0.65)"
+        card_border = "rgba(255, 255, 255, 0.08)" if is_dark else "rgba(0, 0, 0, 0.08)"
+
+        # Standard styles restored:
+        self.setStyleSheet(f"""
+        QFrame#SettingFrame {{
+            background-color: {card_bg};
+            border: 1px solid {card_border};
+            border-radius: 6px;
+        }}
+        #SettingCardPlaceholder {{
+            background-color: {card_bg};
+            border: 1px dashed {card_border};
+            border-radius: 6px;
+        }}
+        QLabel#PageTitle {{
+            font-size: 20px;
+            font-weight: bold;
+            padding: 2px 0 4px 0;
+        }}
+        """)
+
+        # --- Debug styles with distinct colors (commented out for future layout inspection) ---
+        # self.setStyleSheet(f"""
+        # /* 1. Main Window Background (CentralWidget) */
+        # #CentralWidget {{
+        #     background-color: #1e1e24; /* Dark charcoal/slate */
+        # }}
+        #
+        # /* 2. Left Sidebar */
+        # #Sidebar {{
+        #     background-color: #1b3246; /* Deep navy */
+        #     border-right: none;
+        # }}
+        #
+        # /* 3. Tab Switcher Navigation List (input/switch element) */
+        # #NavList {{
+        #     background-color: #0d47a1; /* Rich royal blue */
+        #     border: 1px solid #1976d2;
+        #     border-radius: 6px;
+        # }}
+        # #NavList::item {{
+        #     background-color: rgba(255, 255, 255, 0.12);
+        #     border-radius: 4px;
+        #     color: #ffffff;
+        #     margin: 2px;
+        #     padding: 4px;
+        # }}
+        # #NavList::item:selected {{
+        #     background-color: #00b4d8; /* Bright cyan */
+        #     color: #000000;
+        #     font-weight: bold;
+        # }}
+        #
+        # /* 4. Content Stack & Outer Tab Scroll Container */
+        # #ContentStack {{
+        #     background-color: #3b1d28; /* Deep maroon/wine */
+        # }}
+        # #TabScrollArea {{
+        #     background-color: transparent;
+        #     border: none;
+        # }}
+        # #TabOuterWidget {{
+        #     background-color: #2c1654; /* Deep purple (shows outer margins & side stretches) */
+        # }}
+        #
+        # /* 5. Inner Tab Content Container (centered 680px block) */
+        # #TabContainer {{
+        #     background-color: #1b4d3e; /* Forest green */
+        #     border: 2px dashed #52b788; /* Emerald dashed border showing container boundary */
+        # }}
+        #
+        # /* 6. Setting Cards inside the container */
+        # QFrame#SettingFrame {{
+        #     background-color: {card_bg};
+        #     border: 1px solid {card_border};
+        #     border-radius: 8px;
+        # }}
+        # #SettingCardPlaceholder {{
+        #     background-color: {card_bg};
+        #     border: 1px dashed {card_border};
+        #     border-radius: 6px;
+        # }}
+        # """)
+
+        # Re-render all tab contents with the new theme
+        self._rebuild_tabs()
 
 
-        # restore the selected tab
-        self.tab_widget.blockSignals(False)
-        self.tab_widget.setCurrentIndex(self.selected_tab)
-
-        logger.info(f"update_tab_widget took {time.time() - start_time:.4f} seconds")
 
 
+# Backward compatibility aliases
+SettingsWindowModern = SettingsWindow
+ScrollableTab = ModernTab
 
-
-
-
-
-
-
-
-
-
-
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    # window = SettingsWindowModern(initial_theme="Dark")
+    window = SettingsWindow()
+    window.show()
+    sys.exit(app.exec())

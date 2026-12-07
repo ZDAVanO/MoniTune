@@ -3,11 +3,28 @@ from PySide6.QtWidgets import (
     QWidget, 
     QGridLayout, 
     QVBoxLayout, 
-    QApplication
+    QApplication,
+    QStyle,
+    QStyleOptionButton,
 )
 from PySide6.QtGui import (
     QIcon, 
 )
+
+class AccentPushButton(QPushButton):
+    """
+    Standard push button styled with the system accent color and adaptive
+    contrasting text color by leveraging native Windows 11 checkable button rendering.
+    """
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setCheckable(True)
+        self.setChecked(True)
+
+    def nextCheckState(self):
+        # Prevent toggling off when clicked, retaining standard push button behavior
+        pass
+
 
 class CheckLockButton(QPushButton):
     def __init__(self, text, parent=None):
