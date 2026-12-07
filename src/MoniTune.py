@@ -1397,7 +1397,6 @@ class MainWindow(QMainWindow):
                 if self.is_power_saving_effective():
                     limit = (self.settings.power_saving_limits or {}).get(monitor_serial, 100)
                     brightness = self.coordinator.clamp_value(monitor_serial, brightness, limit=limit)
-                    self.settings.brightness_values[monitor_serial] = brightness
 
                 if (monitor_serial in self.active_monitors_dict) and ( # check if monitor is connected
                     previous_brightness_values.get(monitor_serial) != brightness # check if brightness changed
@@ -1448,7 +1447,6 @@ class MainWindow(QMainWindow):
                 if self.is_power_saving_effective():
                     limit = (self.settings.power_saving_limits or {}).get(monitor_serial, 100)
                     brightness = self.coordinator.clamp_value(monitor_serial, brightness, limit=limit)
-                    self.settings.brightness_values[monitor_serial] = brightness
                 try:
                     monitor: Monitor = self.active_monitors_dict[monitor_serial]
                     if not monitor.set_brightness(brightness, retries=7):
